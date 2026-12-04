@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# Write or re-mode the root .env for the MERCURY Mike v2 stack.
+#
+#   deploy/mercury/mint-env.sh init <staging|production> [OLD_ENV]
+#       Creates ./.env with fresh secrets (never overwrites an existing one). Copies the
+#       model-provider keys that are set in OLD_ENV, if given.
+#   deploy/mercury/mint-env.sh mode <staging|production>
+#       Rewrites only the topology lines of an existing ./.env, keeping every secret.
+#
+# staging    : http://127.0.0.1:8721, NODE_ENV=development (cookies work over plain http)
+# production : https://ailegal.nexless.cloud on 127.0.0.1:8716, NODE_ENV=production
+#
+# Secrets are printed nowhere. The anon / service_role JWTs are minted from JWT_SECRET
+# the same way the Supabase CLI does (HS256, iss=supabase, 10-year expiry).
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+ENV_FILE="$ROOT/.env"
+PUBLIC_HOST="${MIKE_PUBLIC_HOST:-ailegal.nexless.cloud}"
+STAGING_PORT="${MIKE_STAGING_PORT:-8721}"
+PROD_PORT="${MIKE_PROD_PORT:-8716}"
+
+die() { echo "mint-env: $*" >&2; exit 1; }
+
+mint_jwt() { # mint_jwt <secret> <role>
+  python3 - "$1" "$2" <<'PY'
+import base64, hashlib, hmac, json, sys, time
+secret, role = sys.argv[1], sys.argv[2]
+b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+now = int(time.time())
+header = b64(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
+payload = b64(json.dumps({"iss": "supabase", "role": role, "iat": now, "exp": now + 10 * 365 * 86400}, separators=(",", ":")).encode())
+sig = b64(hmac.new(secret.encode(), f"{header}.{payload}".encode(), hashlib.sha256).digest())
+print(f"{header}.{payload}.{sig}")
+PY
+}
+
+mode_block() { # mode_block <staging|production>
+  case "$1" in
+    staging)
+      cat <<EOF
+MIKE_MODE=staging
+NODE_ENV=development
+EDGE_PORT=$STAGING_PORT
+FRONTEND_URL=http://127.0.0.1:$STAGING_PORT
+API_PUBLIC_URL=http://127.0.0.1:$STAGING_PORT/api
+SUPABASE_PUBLIC_URL=http://127.0.0.1:$STAGING_PORT
+R2_PUBLIC_ENDPOINT_URL=http://127.0.0.1:$STAGING_PORT
+EOF
+      ;;
+    production)
+      cat <<EOF
+MIKE_MODE=production
+NODE_ENV=production
+EDGE_PORT=$PROD_PORT
+FRONTEND_URL=https://$PUBLIC_HOST
+API_PUBLIC_URL=https://$PUBLIC_HOST/api
+SUPABASE_PUBLIC_URL=https://$PUBLIC_HOST
+R2_PUBLIC_ENDPOINT_URL=https://$PUBLIC_HOST
+EOF
+      ;;
+    *) die "mode must be staging or production" ;;
+  esac
+}
+
+MODE_KEYS='MIKE_MODE|NODE_ENV|EDGE_PORT|FRONTEND_URL|API_PUBLIC_URL|SUPABASE_PUBLIC_URL|R2_PUBLIC_ENDPOINT_URL'
+
+cmd_init() {
+  local mode="${1:-}" old="${2:-}"
+  [ -n "$mode" ] || die "init needs a mode"
+  [ -e "$ENV_FILE" ] && die "$ENV_FILE exists; use 'mode' to switch topology"
+  local jwt; jwt="$(openssl rand -hex 32)"
+  umask 077
+  {
+    echo "# Mike v2 — MERCURY root env. Written by deploy/mercury/mint-env.sh on $(date -u +%Y-%m-%dT%H:%MZ)."
+    echo "# Never commit. Switch topology with: deploy/mercury/mint-env.sh mode <staging|production>"
+    echo
+    echo "# --- topology (managed by 'mode') ---"
+    mode_block "$mode"
+    echo
+    echo "# --- auth posture ---"
+    echo "GOTRUE_DISABLE_SIGNUP=true"
+    echo "GOTRUE_MAILER_AUTOCONFIRM=false"
+    echo "GOTRUE_EXTERNAL_GOOGLE_ENABLED=false"
+    echo "API_BASE_URL=http://backend:3001"
+    echo "SENTRY_DISABLED=true"
+    echo
+    echo "# --- secrets (minted once) ---"
+    echo "JWT_SECRET=$jwt"
+    echo "SUPABASE_PUBLISHABLE_KEY=$(mint_jwt "$jwt" anon)"
+    echo "SUPABASE_SECRET_KEY=$(mint_jwt "$jwt" service_role)"
+    for k in DOWNLOAD_SIGNING_SECRET USER_API_KEYS_ENCRYPTION_SECRET MCP_CONNECTORS_ENCRYPTION_SECRET SPOTLIGHT_NONCE_SECRET AUTH_HANDOFF_ENCRYPTION_SECRET; do
+      echo "$k=$(openssl rand -hex 32)"
+    done
+    echo
+    echo "# --- model providers (fill in; the app also accepts per-user keys in Settings) ---"
+    for k in ANTHROPIC_API_KEY GEMINI_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY; do
+      local v=""
+      if [ -n "$old" ] && [ -r "$old" ]; then v="$(grep -E "^$k=" "$old" | head -1 | cut -d= -f2- || true)"; fi
+      echo "$k=$v"
+    done
+  } > "$ENV_FILE"
+  echo "mint-env: wrote $ENV_FILE ($mode)"
+}
+
+cmd_mode() {
+  local mode="${1:-}"; [ -n "$mode" ] || die "mode needs staging or production"
+  [ -e "$ENV_FILE" ] || die "$ENV_FILE missing; run init first"
+  local tmp; tmp="$(mktemp)"
+  grep -vE "^($MODE_KEYS)=" "$ENV_FILE" | sed '/^# --- topology (managed by .mode.) ---$/,/^$/d' > "$tmp"
+  {
+    head -3 "$ENV_FILE" | grep -E '^#' || true
+    echo "# --- topology (managed by 'mode') ---"
+    mode_block "$mode"
+    echo
+    grep -vE '^# Mike v2 — MERCURY root env|^# Never commit' "$tmp" | sed '1{/^$/d}'
+  } > "$tmp.2"
+  umask 077; cat "$tmp.2" > "$ENV_FILE"; rm -f "$tmp" "$tmp.2"
+  echo "mint-env: $ENV_FILE switched to $mode"
+}
+
+case "${1:-}" in
+  init) shift; cmd_init "$@" ;;
+  mode) shift; cmd_mode "$@" ;;
+  *) sed -n '2,15p' "$0"; exit 2 ;;
+esac

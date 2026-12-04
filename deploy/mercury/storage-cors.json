@@ -1,0 +1,11 @@
+{
+  "CORSRules": [
+    {
+      "AllowedOrigins": ["https://ailegal.nexless.cloud", "http://127.0.0.1:8721"],
+      "AllowedMethods": ["PUT", "HEAD", "GET"],
+      "AllowedHeaders": ["Content-Type", "x-amz-*"],
+      "ExposeHeaders": ["ETag"],
+      "MaxAgeSeconds": 3600
+    }
+  ]
+}

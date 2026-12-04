@@ -1,0 +1,82 @@
+# MERCURY deployment layer for Mike v2 (open-legal-products/mike v2.0.0 base).
+#
+#   docker compose -p ailegalv2 -f docker-compose.yml -f deploy/mercury/docker-compose.mercury.yml up -d
+#
+# What it changes versus the upstream compose file:
+#   * no service publishes a host port except `edge`, on 127.0.0.1:${EDGE_PORT} (the
+#     Cloudflare tunnel origin); every upstream loopback debugging port is reset;
+#   * the demo JWT secret is replaced by ${JWT_SECRET}; the anon/service_role keys in
+#     the root .env are minted from it (deploy/mercury/mint-env.sh);
+#   * signup is closed, Google auth is off, autoconfirm is off (Mailpit stays internal);
+#   * Sentry telemetry to the upstream project is disabled;
+#   * storage CORS allows the public origin so presigned browser uploads work via /mike/.
+#
+# All values come from the root .env written by deploy/mercury/mint-env.sh. ailegal.sh
+# wraps the long compose command.
+
+services:
+  db:
+    ports: !reset []
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+
+  auth:
+    environment:
+      GOTRUE_JWT_SECRET: ${JWT_SECRET}
+      GOTRUE_URI_ALLOW_LIST: "${FRONTEND_URL}/**"
+      GOTRUE_DISABLE_SIGNUP: ${GOTRUE_DISABLE_SIGNUP:-true}
+      GOTRUE_EXTERNAL_GOOGLE_ENABLED: "false"
+      GOTRUE_MAILER_AUTOCONFIRM: ${GOTRUE_MAILER_AUTOCONFIRM:-false}
+
+  rest:
+    environment:
+      PGRST_JWT_SECRET: ${JWT_SECRET}
+
+  gateway:
+    ports: !reset []
+
+  mailpit:
+    ports: !reset []
+
+  storage:
+    ports: !reset []
+
+  createbucket:
+    volumes: !override
+      - ./deploy/mercury/storage-cors.json:/storage-cors.json:ro
+
+  redis:
+    ports: !reset []
+
+  backend:
+    ports: !reset []
+    environment:
+      - NODE_ENV=${NODE_ENV:-production}
+      - R2_PUBLIC_ENDPOINT_URL=${R2_PUBLIC_ENDPOINT_URL}
+      - SENTRY_DISABLED=true
+
+  frontend:
+    ports: !reset []
+    environment:
+      - SENTRY_DISABLED=true
+
+  edge:
+    image: nginx:alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${EDGE_PORT:-8716}:80"
+    volumes:
+      - ./deploy/mercury/edge.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      frontend:
+        condition: service_started
+      gateway:
+        condition: service_healthy
+      storage:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 6
