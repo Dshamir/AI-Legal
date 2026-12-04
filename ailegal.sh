@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# ailegal.sh — thin operator wrapper for the MERCURY Mike v2 stack.
+#
+# Upstream (open-legal-products/mike) owns docker-compose.yml. This script only adds the
+# MERCURY layer (deploy/mercury/) and the handful of operator verbs the old script had.
+#
+#   ./ailegal.sh up | down | restart | ps | logs [svc] | build | health | smoke
+#   ./ailegal.sh env:init <staging|production>   # mint ./.env (once)
+#   ./ailegal.sh mode <staging|production>       # re-point ./.env, then `up` to apply
+#   ./ailegal.sh accounts:create <email>         # confirmed user; password from $MIKE_NEW_PW or generated
+#   ./ailegal.sh accounts:list
+#   ./ailegal.sh mail                            # last Mailpit messages (recovery links live here)
+#   ./ailegal.sh db:psql [sql] | db:backup | db:restore <file.sql.gz>
+#   ./ailegal.sh cutover                         # stop the legacy v1 edge on 8716, go production, up
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT="${MIKE_PROJECT:-ailegalv2}"
+COMPOSE=(docker compose -p "$PROJECT" -f "$ROOT/docker-compose.yml" -f "$ROOT/deploy/mercury/docker-compose.mercury.yml")
+BACKUP_DIR="${MIKE_BACKUP_DIR:-$ROOT/backups}"
+LEGACY_EDGE="${MIKE_LEGACY_EDGE:-ailegal-nginx-1}"
+
+cd "$ROOT"
+[ -f .env ] && set -a && . ./.env && set +a
+EDGE="http://127.0.0.1:${EDGE_PORT:-8716}"
+
+say()  { printf '\033[1;34m[ailegal]\033[0m %s\n' "$*"; }
+pass() { printf '  \033[1;32mPASS\033[0m %s\n' "$*"; }
+fail() { printf '  \033[1;31mFAIL\033[0m %s\n' "$*"; }
+die()  { echo "ailegal: $*" >&2; exit 1; }
+need_env() { [ -f .env ] || die "no ./.env — run: ./ailegal.sh env:init <staging|production>"; }
+
+# Run a command inside the compose network (curl image), for admin/auth/mail calls that
+# must never leave the host.
+innet() { docker run --rm --network "${PROJECT}_default" -e SUPABASE_SECRET_KEY "$@"; }
+
+cmd_up()      { need_env; GIT_SHA="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || true)" "${COMPOSE[@]}" up -d --remove-orphans "$@"; }
+cmd_down()    { "${COMPOSE[@]}" down "$@"; }
+cmd_restart() { "${COMPOSE[@]}" restart "$@"; }
+cmd_ps()      { "${COMPOSE[@]}" ps; }
+cmd_logs()    { "${COMPOSE[@]}" logs -f --tail=200 "$@"; }
+cmd_build()   { need_env; GIT_SHA="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || true)" "${COMPOSE[@]}" build "$@"; }
+
+cmd_health() {
+  need_env
+  say "edge $EDGE"
+  "${COMPOSE[@]}" ps --format 'table {{.Service}}\t{{.Status}}'
+  local code; code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$EDGE/health" || true)"
+  [ "$code" = "200" ] && pass "/health $code" || { fail "/health $code"; return 1; }
+}
+
+cmd_smoke() {
+  need_env
+  local rc=0 code body
+  say "smoke against $EDGE"
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$EDGE/health" || true)"; [ "$code" = 200 ] && pass "backend /health $code" || { fail "backend /health $code"; rc=1; }
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$EDGE/login" || true)"; [ "$code" = 200 ] && pass "frontend /login $code" || { fail "frontend /login $code"; rc=1; }
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$EDGE/auth/v1/health" || true)"; [ "$code" = 200 ] && pass "gotrue via edge $code" || { fail "gotrue via edge $code"; rc=1; }
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -I "$EDGE/mike/" || true)"; case "$code" in 200|400|403|404) pass "storage route via edge $code" ;; *) fail "storage route via edge $code"; rc=1 ;; esac
+  body="$(curl -s --max-time 15 -X POST "$EDGE/api/auth/login" -H 'Content-Type: application/json' -H "Origin: ${FRONTEND_URL}" -d '{"email":"smoke@invalid.local","password":"not-a-real-password"}' -o /dev/null -w '%{http_code}' || true)"
+  case "$body" in 400|401|422) pass "auth login route answers $body for bad credentials" ;; *) fail "auth login route $body"; rc=1 ;; esac
+  if [ -n "${MIKE_SMOKE_EMAIL:-}" ] && [ -n "${MIKE_SMOKE_PASSWORD:-}" ]; then
+    local jar; jar="$(mktemp)"
+    code="$(curl -s -c "$jar" --max-time 20 -X POST "$EDGE/api/auth/login" -H 'Content-Type: application/json' -H "Origin: ${FRONTEND_URL}" -d "{\"email\":\"$MIKE_SMOKE_EMAIL\",\"password\":\"$MIKE_SMOKE_PASSWORD\"}" -o /dev/null -w '%{http_code}' || true)"
+    [ "$code" = 200 ] && pass "real login $code" || { fail "real login $code"; rc=1; }
+    code="$(curl -s -b "$jar" --max-time 20 "$EDGE/api/auth/session" -H "Origin: ${FRONTEND_URL}" -o /dev/null -w '%{http_code}' || true)"
+    [ "$code" = 200 ] && pass "session with cookie $code" || { fail "session with cookie $code"; rc=1; }
+    code="$(curl -s -b "$jar" --max-time 20 "$EDGE/api/projects" -H "Origin: ${FRONTEND_URL}" -o /dev/null -w '%{http_code}' || true)"
+    [ "$code" = 200 ] && pass "GET /api/projects $code" || { fail "GET /api/projects $code"; rc=1; }
+    rm -f "$jar"
+  else
+    say "set MIKE_SMOKE_EMAIL + MIKE_SMOKE_PASSWORD to add a real login to the smoke"
+  fi
+  [ $rc -eq 0 ] && say "smoke PASS" || say "smoke FAIL"
+  return $rc
+}
+
+cmd_env_init() { "$ROOT/deploy/mercury/mint-env.sh" init "$@"; }
+cmd_mode()     { "$ROOT/deploy/mercury/mint-env.sh" mode "$@"; say "run ./ailegal.sh up to apply"; }
+
+cmd_accounts_create() {
+  need_env
+  local email="${1:-}"; [ -n "$email" ] || die "accounts:create <email>"
+  local pw="${MIKE_NEW_PW:-$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 16)}"
+  local out
+  out="$(innet -e PW="$pw" -e EMAIL="$email" curlimages/curl:latest -s -X POST http://gateway:8000/auth/v1/admin/users \
+    -H "Authorization: Bearer $SUPABASE_SECRET_KEY" -H "apikey: $SUPABASE_SECRET_KEY" -H 'Content-Type: application/json' \
+    -d "{\"email\":\"$email\",\"password\":\"$pw\",\"email_confirm\":true}")"
+  if echo "$out" | grep -q '"id"'; then
+    pass "created $email"
+    if [ -z "${MIKE_NEW_PW:-}" ]; then
+      umask 077; mkdir -p "$ROOT/.private-notes"; printf '%s\n' "$pw" > "$ROOT/.private-notes/pw-$email.txt"
+      say "generated password saved to .private-notes/pw-$email.txt (gitignored) — change it after first login"
+    fi
+  else
+    fail "$out"; return 1
+  fi
+}
+
+cmd_accounts_list() {
+  need_env
+  "${COMPOSE[@]}" exec -T db psql -U postgres -d postgres -Atc "select email, email_confirmed_at::timestamp(0), last_sign_in_at::timestamp(0) from auth.users order by created_at;"
+}
+
+cmd_mail() {
+  innet curlimages/curl:latest -s http://mailpit:8025/api/v1/messages | python3 -c 'import json,sys; d=json.load(sys.stdin); [print(m["Created"][:19], m["To"][0]["Address"], "|", m["Subject"]) for m in d.get("messages",[])]; print("total:", d.get("total",0))'
+}
+
+cmd_db_psql()   { "${COMPOSE[@]}" exec -T db psql -U postgres -d postgres ${1:+-c "$1"}; }
+cmd_db_backup() {
+  mkdir -p "$BACKUP_DIR"; local f="$BACKUP_DIR/mike-v2-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
+  "${COMPOSE[@]}" exec -T db pg_dumpall -U postgres | gzip > "$f" && say "backup $f ($(du -h "$f" | cut -f1))"
+}
+cmd_db_restore() { local f="${1:-}"; [ -r "$f" ] || die "db:restore <file.sql.gz>"; gunzip -c "$f" | "${COMPOSE[@]}" exec -T db psql -U postgres -d postgres; }
+
+cmd_cutover() {
+  need_env
+  say "cutover: legacy edge '$LEGACY_EDGE' -> this stack on 127.0.0.1:${MIKE_PROD_PORT:-8716}"
+  if docker ps --format '{{.Names}}' | grep -qx "$LEGACY_EDGE"; then docker stop "$LEGACY_EDGE" >/dev/null && say "stopped $LEGACY_EDGE"; fi
+  "$ROOT/deploy/mercury/mint-env.sh" mode production
+  set -a; . ./.env; set +a
+  GIT_SHA="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || true)" "${COMPOSE[@]}" up -d --remove-orphans
+  say "waiting for edge"; for i in $(seq 1 30); do curl -sf -o /dev/null "http://127.0.0.1:${EDGE_PORT}/health" && break; sleep 2; done
+  EDGE="http://127.0.0.1:${EDGE_PORT}" cmd_smoke
+}
+
+cmd_help() { sed -n '2,16p' "$0"; }
+
+case "${1:-help}" in
+  up) shift; cmd_up "$@" ;;            down) shift; cmd_down "$@" ;;
+  restart) shift; cmd_restart "$@" ;;  ps|status) cmd_ps ;;
+  logs) shift; cmd_logs "$@" ;;        build) shift; cmd_build "$@" ;;
+  health) cmd_health ;;                smoke) cmd_smoke ;;
+  env:init) shift; cmd_env_init "$@" ;; mode) shift; cmd_mode "$@" ;;
+  accounts:create) shift; cmd_accounts_create "$@" ;;
+  accounts:list) cmd_accounts_list ;;  mail) cmd_mail ;;
+  db:psql) shift; cmd_db_psql "${1:-}" ;; db:backup) cmd_db_backup ;; db:restore) shift; cmd_db_restore "$@" ;;
+  cutover) cmd_cutover ;;
+  help|-h|--help) cmd_help ;;
+  *) die "unknown command '$1' (try help)" ;;
+esac
