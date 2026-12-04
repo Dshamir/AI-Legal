@@ -1,21 +1,27 @@
 {
-  "name": "ai-legal",
-  "version": "1.0.0",
-  "private": true,
-  "scripts": {
-    "prepare": "husky"
-  },
-  "devDependencies": {
-    "husky": "^9.1.7",
-    "lint-staged": "^16.4.0",
-    "prettier": "^3.8.3"
-  },
-  "lint-staged": {
-    "*.{ts,tsx}": [
-      "prettier --write"
-    ],
-    "*.{json,md,yml,yaml}": [
-      "prettier --write"
-    ]
-  }
+    "name": "mike",
+    "private": true,
+    "scripts": {
+        "test:e2e": "playwright test",
+        "test:e2e:local": "bash scripts/e2e-local-stack.sh",
+        "test:e2e:headed": "playwright test --headed",
+        "test:e2e:ui": "playwright test --ui",
+        "stack:up": "bash scripts/stack.sh up",
+        "stack:down": "bash scripts/stack.sh down",
+        "stack:gc": "bash scripts/stack.sh gc",
+        "stack:status": "bash scripts/stack.sh status"
+    },
+    "devDependencies": {
+        "@axe-core/playwright": "^4.14.0",
+        "@playwright/test": "^1.64.1",
+        "@types/node": "^26.6.5",
+        "typescript": "^7.0.2"
+    },
+    "engines": {
+        "node": ">=22"
+    },
+    "license": "AGPL-3.0-only",
+    "allowScripts": {
+        "fsevents@2.3.2": true
+    }
 }

@@ -1,3 +1,8 @@
 node_modules
 .next
-.env*
+.open-next
+out
+build
+.env
+.env.*
+*.log

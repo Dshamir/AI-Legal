@@ -1,139 +1,190 @@
-import "dotenv/config";
-import express from "express";
-import cors from "cors";
-import helmet from "helmet";
-import rateLimit from "express-rate-limit";
-import { initErrorTracking } from "./lib/errorTracking";
-import { requestId } from "./middleware/requestId";
-import { globalErrorHandler } from "./middleware/errorHandler";
-import { logger } from "./lib/logger";
-import { chatRouter } from "./routes/chat";
-import { projectsRouter } from "./routes/projects";
-import { projectChatRouter } from "./routes/projectChat";
-import { documentsRouter } from "./routes/documents";
-import { tabularRouter } from "./routes/tabular";
-import { workflowsRouter } from "./routes/workflows";
-import { userRouter } from "./routes/user";
-import { downloadsRouter } from "./routes/downloads";
-import { writingAssistRouter } from "./routes/writingAssist";
+// Sentry must hook http/express before anything else loads (see file).
+import "./instrument";
+import type { Server } from "node:http";
+import { Worker as ThreadWorker } from "node:worker_threads";
+import path from "node:path";
+import { app } from "./app";
+import { enforceDocumentLifecycleMigration } from "./lib/dbq/lifecycleGuard";
+import { manifestPublicKey } from "./lib/manifestSigning";
+import { validateRuntimeConfiguration } from "./lib/runtimeConfig";
+import {
+  startAllWorkers,
+  stopAllWorkers,
+  WORKER_ROLES,
+  type WorkerRole,
+} from "./workerRuntime";
+import { reportError } from "./lib/observability/sentry";
+import {
+  closeHttpServer,
+  createShutdown,
+  failBoot,
+  listenOrFail,
+} from "./lib/processLifecycle";
 
-initErrorTracking();
-
-const app = express();
 const PORT = process.env.PORT ?? 3001;
-const isProduction = process.env.NODE_ENV === "production";
+const HOST = process.env.HOST?.trim() || undefined;
 
-function envInt(name: string, fallback: number): number {
-  const raw = process.env[name];
-  if (!raw) return fallback;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+// Surface a malformed MANIFEST_SIGNING_KEY at boot rather than when someone's
+// first export fails. Unset is a valid choice and means manifests go out
+// unsigned; malformed is a misconfiguration, so stop rather than serve a
+// deployment whose exports will fail later.
+//
+// Runs inside main() and is awaited: the fatal report has to be flushed to
+// Sentry before exit, and while that flush is in flight nothing below may
+// bind the port or start a worker — a process that has already decided to
+// exit must not serve a request or claim a job in its last two seconds.
+async function validateBootConfiguration(): Promise<void> {
+  let stage = "runtime-config";
+  try {
+    validateRuntimeConfiguration();
+    stage = "manifest-key";
+    const signingKey = manifestPublicKey();
+    if (signingKey) {
+      console.log(`Export manifests signed with key ${signingKey.key_id}`);
+    }
+  } catch (err) {
+    await failBoot(err, stage);
+  }
 }
 
-function minutes(value: number): number {
-  return value * 60 * 1000;
-}
+/**
+ * Where background work runs, relative to this API process:
+ *   "thread" (default) — worker_threads in this process, one per worker role:
+ *            queue workers and maintenance run off the main event loop, so a
+ *            CPU-heavy job can never starve HTTP requests, and upload
+ *            processing has a thread of its own, so a stuck job can never
+ *            stop uploads. Zero deployment changes.
+ *   "inline" — on the main thread (the historical behavior; escape hatch,
+ *            e.g. if a platform disallows worker_threads).
+ *   "none"  — not here at all: a standalone worker process (src/worker.ts)
+ *            runs them — a separate container or machine on the same
+ *            Postgres/Redis.
+ */
+const WORKERS_MODE = (() => {
+  const raw = process.env.WORKERS_MODE;
+  return raw === "inline" || raw === "none" ? raw : "thread";
+})();
 
-function hours(value: number): number {
-  return minutes(value * 60);
-}
+const workerThreads = new Map<WorkerRole, ThreadWorker>();
+let shuttingDown = false;
 
-function makeLimiter(options: { windowMs: number; max: number; message?: string }) {
-  return rateLimit({
-    windowMs: options.windowMs,
-    max: options.max,
-    standardHeaders: true,
-    legacyHeaders: false,
-    skip: (req) => req.method === "OPTIONS",
-    message: {
-      detail: options.message ?? "Too many requests. Please try again later.",
-    },
+function spawnWorkerThread(role: WorkerRole): void {
+  // In dev (tsx) this file is .ts and the thread entry must be too, loaded
+  // through tsx's CJS require hook; in prod both are compiled .js in dist.
+  const isTs = __filename.endsWith(".ts");
+  const entry = path.join(
+    __dirname,
+    isTs ? "workerThread.ts" : "workerThread.js",
+  );
+  // Compiled mode inherits the parent's flags, including --enable-source-maps.
+  // Explicit process.execArgv would reject V8 flags such as --max-old-space-size.
+  const workerThread = new ThreadWorker(entry, {
+    ...(isTs ? { execArgv: ["--require", "tsx/cjs"] } : {}),
+    workerData: { role },
+  });
+  workerThreads.set(role, workerThread);
+  workerThread.on("error", (err) => {
+    // An uncaught throw inside the thread. The thread's own Sentry client
+    // reports it with the real stack and job context; what arrives here is
+    // a structured clone. Sentry groups, it does not deduplicate, so this
+    // supervisor view is fingerprinted as its own issue ("a worker thread
+    // crashed", with a count) rather than doubling every thread issue.
+    reportError(err, {
+      tags: { component: "worker-thread-supervisor", worker_role: role },
+      fingerprint: ["worker-thread-supervisor-error"],
+    });
+    console.error(`[worker-thread:${role}] error`, err);
+  });
+  workerThread.on("exit", (code) => {
+    if (workerThreads.get(role) === workerThread) workerThreads.delete(role);
+    if (shuttingDown || code === 0) return;
+    // A crashed worker thread must not silently kill all background
+    // processing — respawn after a short pause. Durable state (db_jobs,
+    // Redis) means nothing is lost across the gap.
+    reportError(
+      new Error(`Background worker thread exited with code ${code}`),
+      {
+        tags: { component: "worker-thread-supervisor", worker_role: role },
+        extra: { exit_code: code },
+        fingerprint: ["worker-thread-exit"],
+      },
+    );
+    console.error(
+      `[worker-thread:${role}] exited with code ${code}; respawning in 5s`,
+    );
+    setTimeout(() => spawnWorkerThread(role), 5_000).unref();
   });
 }
 
-const generalLimiter = makeLimiter({
-  windowMs: minutes(envInt("RATE_LIMIT_GENERAL_WINDOW_MINUTES", 15)),
-  max: envInt("RATE_LIMIT_GENERAL_MAX", 300),
-});
+let server: Server | null = null;
 
-const chatLimiter = makeLimiter({
-  windowMs: minutes(envInt("RATE_LIMIT_CHAT_WINDOW_MINUTES", 15)),
-  max: envInt("RATE_LIMIT_CHAT_MAX", 30),
-  message: "Too many chat requests. Please try again later.",
-});
+async function main(): Promise<void> {
+  await validateBootConfiguration();
+  // Deploying this code against a database that has not run the
+  // document-lifecycle migrations leaks storage silently and fails every
+  // upload — see lifecycleGuard. The probe is AWAITED before the port is
+  // bound and before any worker starts: a destructive request that arrives
+  // while the check is still in flight would otherwise be served by code the
+  // database cannot back. The guard exits the process when the migration is
+  // provably absent and only warns when the answer is unavailable, so the
+  // cost of gating is one round trip of boot latency, never a crash loop.
+  await enforceDocumentLifecycleMigration();
 
-const chatCreateLimiter = makeLimiter({
-  windowMs: minutes(envInt("RATE_LIMIT_CHAT_CREATE_WINDOW_MINUTES", 15)),
-  max: envInt("RATE_LIMIT_CHAT_CREATE_MAX", 60),
-});
-
-const uploadLimiter = makeLimiter({
-  windowMs: hours(envInt("RATE_LIMIT_UPLOAD_WINDOW_HOURS", 1)),
-  max: envInt("RATE_LIMIT_UPLOAD_MAX", 50),
-  message: "Too many upload requests. Please try again later.",
-});
-
-app.disable("x-powered-by");
-app.set("trust proxy", envInt("TRUST_PROXY_HOPS", 1));
-
-app.use(
-  helmet({
-    contentSecurityPolicy: {
-      directives: {
-        defaultSrc: ["'self'"],
-        scriptSrc: ["'self'"],
-        styleSrc: ["'self'", "'unsafe-inline'"],
-        imgSrc: ["'self'", "data:", "blob:"],
-        connectSrc: ["'self'", process.env.FRONTEND_URL ?? "http://localhost:3000"],
-        fontSrc: ["'self'"],
-        objectSrc: ["'none'"],
-        frameAncestors: ["'none'"],
-      },
+  server = listenOrFail(
+    app,
+    PORT,
+    () => {
+      console.log(
+        `Mike backend running on port ${PORT} (workers: ${WORKERS_MODE})`,
+      );
+      if (WORKERS_MODE === "thread") {
+        for (const role of WORKER_ROLES) spawnWorkerThread(role);
+      } else if (WORKERS_MODE === "inline") {
+        startAllWorkers();
+      }
+      // WORKERS_MODE === "none": a standalone worker process owns background
+      // work (node dist/worker.js).
     },
-    crossOriginEmbedderPolicy: false,
-    hsts: isProduction ? { maxAge: 15552000, includeSubDomains: true } : false,
-    referrerPolicy: { policy: "no-referrer" },
-  }),
-);
+    undefined,
+    HOST,
+  );
+}
 
-app.use(
-  cors({
-    origin: process.env.FRONTEND_URL ?? "http://localhost:3000",
-    credentials: true,
-  }),
-);
+void main();
 
-app.use(generalLimiter);
+// Graceful shutdown: on SIGTERM/SIGINT (orchestrator rollout, Ctrl-C), stop
+// accepting new connections, let in-flight requests/streams drain, stop the
+// background workers wherever they run, then exit 0. A hard timeout guards
+// against a connection or job that never drains.
+async function stopBackgroundWork(): Promise<void> {
+  if (WORKERS_MODE === "inline") {
+    await stopAllWorkers();
+    return;
+  }
+  await Promise.all(
+    [...workerThreads.values()].map(
+      (thread) =>
+        new Promise<void>((resolve) => {
+          const timeout = setTimeout(() => resolve(), 10_000);
+          timeout.unref();
+          thread.once("exit", () => {
+            clearTimeout(timeout);
+            resolve();
+          });
+          thread.postMessage("shutdown");
+        }),
+    ),
+  );
+}
 
-app.use(express.json({ limit: "50mb" }));
-
-app.use(requestId);
-
-app.post("/chat", chatLimiter);
-app.post("/projects/:projectId/chat", chatLimiter);
-app.post("/tabular-review/:reviewId/chat", chatLimiter);
-app.post("/tabular-review/:reviewId/generate", chatLimiter);
-app.post("/chat/create", chatCreateLimiter);
-app.post("/chat/:chatId/generate-title", chatCreateLimiter);
-app.post("/single-documents", uploadLimiter);
-app.post("/single-documents/:documentId/versions", uploadLimiter);
-app.post("/projects/:projectId/documents", uploadLimiter);
-
-app.use("/chat", chatRouter);
-app.use("/projects", projectsRouter);
-app.use("/projects/:projectId/chat", projectChatRouter);
-app.use("/single-documents", documentsRouter);
-app.use("/tabular-review", tabularRouter);
-app.use("/workflows", workflowsRouter);
-app.use("/user", userRouter);
-app.use("/users", userRouter);
-app.use("/download", downloadsRouter);
-app.use("/writing-assist", writingAssistRouter);
-
-app.get("/health", (_req, res) => res.json({ ok: true }));
-
-app.use(globalErrorHandler);
-
-app.listen(PORT, () => {
-  logger.info({ port: PORT }, "Mike backend running");
+const shutdown = createShutdown({
+  // Set before anything stops so the worker threads' exits are not respawned.
+  onStart: () => {
+    shuttingDown = true;
+  },
+  closeServer: () => closeHttpServer(server),
+  stopBackgroundWork,
 });
+
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
+process.on("SIGINT", () => void shutdown("SIGINT"));
