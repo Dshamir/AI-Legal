@@ -67,12 +67,49 @@ cmd_smoke() {
     [ "$code" = 200 ] && pass "session with cookie $code" || { fail "session with cookie $code"; rc=1; }
     code="$(curl -s -b "$jar" --max-time 20 "$EDGE/api/projects" -H "Origin: ${FRONTEND_URL}" -o /dev/null -w '%{http_code}' || true)"
     [ "$code" = 200 ] && pass "GET /api/projects $code" || { fail "GET /api/projects $code"; rc=1; }
+    smoke_upload "$jar" || rc=1
     rm -f "$jar"
   else
     say "set MIKE_SMOKE_EMAIL + MIKE_SMOKE_PASSWORD to add a real login to the smoke"
   fi
   [ $rc -eq 0 ] && say "smoke PASS" || say "smoke FAIL"
   return $rc
+}
+
+# Upload round-trip (C1): create an upload session for a synthetic PDF, PUT it to the presigned
+# URL (which goes through the edge's /mike/ route when R2_PUBLIC_ENDPOINT_URL is the edge), seal
+# it, wait for processing, then delete the resulting document. Needs an authenticated cookie jar.
+smoke_upload() {
+  local jar="$1" pdf sid fid url ctype code body status doc i
+  pdf="$(mktemp --suffix=.pdf)"
+  printf '%%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%%%EOF\n' > "$pdf"
+  local size; size="$(stat -c%s "$pdf")"
+  body="$(curl -s -b "$jar" --max-time 20 -X POST "$EDGE/api/upload-sessions" -H 'Content-Type: application/json' -H "Origin: ${FRONTEND_URL}" \
+    -d "{\"purpose\":\"document_create\",\"destination\":{\"scope\":\"standalone\"},\"files\":[{\"client_id\":\"smoke-1\",\"filename\":\"ailegal-smoke.pdf\",\"size_bytes\":$size}]}" || true)"
+  sid="$(printf '%s' "$body" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("session",d).get("id",""))' 2>/dev/null || true)"
+  fid="$(printf '%s' "$body" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["files"][0]["id"])' 2>/dev/null || true)"
+  url="$(printf '%s' "$body" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["files"][0]["upload"]["url"])' 2>/dev/null || true)"
+  ctype="$(printf '%s' "$body" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["files"][0]["upload"]["headers"]["Content-Type"])' 2>/dev/null || true)"
+  if [ -z "$sid" ] || [ -z "$url" ]; then fail "upload session create: $(printf '%s' "$body" | head -c 160)"; rm -f "$pdf"; return 1; fi
+  pass "upload session created ($sid)"
+  code="$(curl -s --max-time 60 -X PUT "$url" -H "Content-Type: $ctype" --data-binary "@$pdf" -o /dev/null -w '%{http_code}' || true)"
+  rm -f "$pdf"
+  [ "$code" = 200 ] && pass "presigned PUT via $(printf '%s' "$url" | sed -E 's#(https?://[^/]+).*#\1#') $code" || { fail "presigned PUT $code"; return 1; }
+  code="$(curl -s -b "$jar" --max-time 30 -X POST "$EDGE/api/upload-sessions/$sid/files/$fid/complete" -H 'Content-Type: application/json' -H "Origin: ${FRONTEND_URL}" -d '{}' -o /dev/null -w '%{http_code}' || true)"
+  case "$code" in 200|202) pass "seal $code" ;; *) fail "seal $code"; return 1 ;; esac
+  status=""; doc=""
+  for i in $(seq 1 30); do
+    body="$(curl -s -b "$jar" --max-time 20 "$EDGE/api/upload-sessions/$sid" -H "Origin: ${FRONTEND_URL}" || true)"
+    status="$(printf '%s' "$body" | python3 -c 'import json,sys; d=json.load(sys.stdin); f=d["files"][0]; print(f.get("status","-") or "-", f.get("error_code") or "-", f.get("resource_id") or (f.get("result") or {}).get("document_id") or "-")' 2>/dev/null || true)"
+    case "$status" in pending_upload*|uploaded*|verifying*|processing*|queued*|"") sleep 2 ;; *) break ;; esac
+  done
+  set -- $status; status="${1:--}"; local err="${2:--}"; doc="${3:--}"; [ "$doc" = "-" ] && doc=""
+  if [ "$err" != "-" ] || [ "$status" = "error" ] || [ "$status" = "failed" ]; then fail "upload processing: status=$status error=$err"; return 1; fi
+  pass "upload processed: status=$status${doc:+ document=$doc}"
+  if [ -n "$doc" ]; then
+    code="$(curl -s -b "$jar" --max-time 20 -X DELETE "$EDGE/api/single-documents/$doc" -H "Origin: ${FRONTEND_URL}" -o /dev/null -w '%{http_code}' || true)"
+    case "$code" in 200|202|204) pass "cleanup: document deleted $code" ;; *) say "cleanup: DELETE /api/single-documents/$doc answered $code (left in place)" ;; esac
+  fi
 }
 
 cmd_env_init() { "$ROOT/deploy/mercury/mint-env.sh" init "$@"; }
