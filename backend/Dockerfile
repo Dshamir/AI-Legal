@@ -1,26 +1,23 @@
-FROM node:20-alpine AS builder
+# ponytail: single stage. LibreOffice dwarfs everything, multi-stage saves little.
+FROM node:22-slim
+
+# libreoffice-convert shells out to soffice for doc conversion (see src/lib/convert.ts)
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends libreoffice util-linux \
+  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY package.json package-lock.json ./
+COPY backend/package*.json ./
 RUN npm ci
-COPY . .
-RUN npx prisma generate --schema=prisma/schema.prisma
-RUN npx tsc
+COPY backend/ ./
+COPY packages/contracts /packages/contracts
+RUN npm run build
 
-FROM node:20-alpine AS runtime
-ENV NODE_ENV=production
-
-RUN apk add --no-cache libreoffice font-noto-cjk
-
-WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
-COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/prisma ./prisma
-
+# --enable-source-maps: every entrypoint in this image (API, worker,
+# sync:workflows) reports stack frames as src/*.ts lines, not dist/*.js.
+# The commit this image was built from; Sentry's release tag when
+# SENTRY_RELEASE is not set (docs/observability.md).
+ARG GIT_SHA=
+ENV NODE_ENV=production NODE_OPTIONS=--enable-source-maps GIT_SHA=$GIT_SHA
 EXPOSE 3001
-
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -q --spider http://localhost:3001/health || exit 1
-
-CMD ["node", "dist/index.js"]
+CMD ["npm", "start"]
