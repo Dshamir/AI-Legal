@@ -4,13 +4,13 @@
 
 | | Live (serving ailegal.nexless.cloud) | Merged to `main` |
 |---|---|---|
-| Code | branch `upgrade/ailegal-wrapper` @ `a24e1b4f` (= upstream **v2.0.0** `cab1a40e` + deploy layer + wrapper) | `cb3925de` — the v1 fork tree (2026-05-25) |
+| Code | branch `fix/c1-upload-smoke` @ `6d4a49cd` (= upstream **v2.0.0** + deploy layer + wrapper + B4 B7 B8 C1) — backend image from `923dc253`, frontend image from `a89e48ce` | `cb3925de` — the v1 fork tree (2026-05-25) |
 | Stack | compose project `ailegalv2`, worktree `/mnt/mercury/Software-DEV/AI-Legal.upstream-merge` | n/a |
-| Since | 2026-12-05 00:05Z (cutover) | — |
+| Since | 2026-12-05 00:05Z (cutover) · 01:54Z (B4/B7/B8 redeploy) · 02:10Z (frontend B4 follow-up) | — |
 
-**Merged is not deployed, and here deployed is not merged.** PRs #1 (U2), #2 (U1), #3 (U5) on
-Dshamir/AI-Legal carry the live tree; until they merge, the main checkout stays the v1 tree and
-must not be started.
+**Merged is not deployed, and here deployed is not merged.** PRs #1 → #8 (+ this record PR) on
+Dshamir/AI-Legal carry the live tree, stacked in order; until they merge, the main checkout stays
+the v1 tree and must not be started.
 
 ## Production write log (each with its undo)
 
@@ -23,6 +23,27 @@ must not be started.
 | PW5 | **Cutover**: `docker stop ailegal-nginx-1`; `.env` → production; `ailegalv2` recreated on 127.0.0.1:8716 | 12-05 00:05 | `./ailegal.sh down && docker start ailegal-nginx-1` (v1 back on 8716) |
 | PW6 | yulior `projects` row 43 (`ailegal`): path → worktree, start/stop → `./ailegal.sh up|down` | 12-05 00:06 | restore `ngrok-master/yulior.db.bak-ailegalv2-20261204-190649` |
 | PW7 | `docker compose -p ailegal stop` — remaining 11 v1 containers stopped, volumes kept | 12-05 00:07 | `docker compose -p ailegal start` (after `./ailegal.sh down`) |
+| PW8 | Rebuilt images from `923dc253` (B4 cross-spawn pin) | 12-05 01:3x | previous images remain as dangling layers; `./ailegal.sh build` from `a24e1b4f` |
+| PW9 | `./ailegal.sh db:backup` → `backups/mike-v2-20261205T015021Z.sql.gz` (436 KB) | 12-05 01:50 | delete file |
+| PW10 | **B7 rotation**: `.env` += PG_PASSWORD/STORAGE_*; ALTER ROLE postgres, supabase_auth_admin, authenticator (as `supabase_admin`); stack recreated with new creds and new images | 12-05 01:50–01:54 | ALTER ROLE back to `postgres`, revert the 3 `.env` lines, `up` |
+| PW11 | Edge recreated with `/healthz` (B8) and Connection map | 12-05 01:54 | previous edge.conf in git (`3a2d7956`) |
+| PW12 | yulior row 43 `health_url` → `/healthz` | 12-05 01:56 | restore `ngrok-master/yulior.db.bak-ailegalhealthz-20261204-205605` |
+| PW13 | 10 CodeQL alerts on the fork dismissed "won't fix: inherited from upstream v2.0.0" (B9) | 12-05 02:0x | reopen via the code-scanning API |
+| PW14 | Frontend image rebuilt from `a89e48ce` (DOMPurify 3.5.1, ws 8.23.1) and recreated; edge untouched | 12-05 02:10 | `./ailegal.sh build frontend` from `923dc253`, `up` |
+| PW15 | Stacked branches b4→b7→b8→c1→record rebased and force-pushed (lease on the previous remote shas) | 12-05 02:0x | previous heads 923dc253 b01293ad a3d3f0cf 4731ff8b 93e2ec81 |
+
+### Incident 2026-12-05 01:50–01:54Z — four-minute outage during B7
+
+`up` ran before the role passwords had actually changed: the first ALTER ROLE was issued as
+`postgres`, which in the Supabase image is **not** a superuser ("Only superusers can alter
+privileged roles"), so auth and rest restart-looped on the new password and the gateway, backend
+and edge never came up. Redoing the ALTER as `supabase_admin` and a second `up` restored service
+at 01:54Z. Cure recorded in the README (alter first, as `supabase_admin`, then `up`) and in
+`db-roles.sh` for fresh volumes. Smoke 13/13 afterwards, upload leg included.
+
+### Roaster (independent agent, read-only) — 02:0xZ
+
+10 claims: 9 HELD, 1 refuted on query shape and then confirmed (dismissed CodeQL alerts live on the PR ref: `?pr=1&state=dismissed` → 10). Refuted on substance: "audit gate passes" — the gate reads the live advisory feed and three newer frontend advisories had appeared; cured in `a89e48ce` (frontend gate exit 0). Risks raised and their disposition: SQL splicing in `db-roles.sh` → fixed (`:'pw'`, `e303eabf`); one password for three roles → B12; backend inherits PG_PASSWORD via upstream `env_file` → B13; smoke cleanup skipped on failure path → C2; word-addin gate red (dev-only, not deployed) → B11.
 
 Cloud writes: **none** (Cloudflare tunnel, DNS and Access untouched — the origin port did not change).
 Mail: none. Credentials created: 8 random secrets in the worktree `.env` (never printed, never committed).
@@ -54,4 +75,6 @@ Database after init: 77 public tables, 166 rows in `schema_migrations`, 2 users,
 | Date | Version | Commit | Where | By |
 |---|---|---|---|---|
 | 2026-10-17 | v1 fork (unreleased) | `cb3925de` | ailegal @ 8716 | setup session |
-| 2026-12-05 | upstream v2.0.0 + MERCURY layer | `a24e1b4f` | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
+| 2026-12-05 00:05Z | upstream v2.0.0 + MERCURY layer | `a24e1b4f` | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
+| 2026-12-05 01:54Z | + B4 cross-spawn, B7 rotated creds, B8 /healthz, C1 upload smoke | `4731ff8b` (images `923dc253`) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
+| 2026-12-05 02:10Z | + frontend DOMPurify 3.5.1 / ws 8.23.1 (B4 follow-up), db-roles quoting | `6d4a49cd` (frontend image `a89e48ce`) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
