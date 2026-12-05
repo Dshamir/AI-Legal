@@ -3,6 +3,32 @@
 Upstream keeps its release notes on GitHub Releases. This file records only what the fork
 adds on top of each upstream tag.
 
+## [2.0.0-mercury.2] — 2026-12-05
+
+Base unchanged (upstream v2.0.0). Fork-only hardening after the cutover (PRs #5–#9).
+
+### What's new
+- cross-spawn pinned ≥ 7.1.2 in all three workspaces; the upstream dependency-audit gate passes (B4).
+- Internal Postgres and RustFS credentials come from `.env`, not upstream defaults; first-boot
+  `db-roles.sh`; `mint-env.sh rotate-internal` (B7).
+- Edge `/healthz` proves edge + frontend + backend in one hop; yulior probes it (B8).
+- `./ailegal.sh smoke` performs a full upload round-trip through the public edge (C1).
+- 10 inherited CodeQL alerts dismissed on the fork with an audit comment (B9).
+
+### What's next
+- U6: catch up to upstream main (734 commits past v2.0.0 at 2026-12-04; carries the cross-spawn
+  bump natively and touches 4 of the 5 CodeQL-flagged files) — a separate decision.
+- B5: outbound SMTP relay (🔒). U3: writing assistant re-port (HOLD).
+
+### Known issues
+- Four-minute outage 2026-12-05 01:50–01:54Z while rotating credentials (ALTER ROLE must run as
+  `supabase_admin` before `up`); documented in the README and the deploy record.
+- Chat is silent until a model-provider key is set (A3 🔒).
+
+### Best practices
+- Rotate internal credentials in this order: `rotate-internal` → ALTER ROLE as `supabase_admin` → `up` → `smoke`.
+- Run `./ailegal.sh smoke` with the smoke credentials after every `up`; it now covers uploads.
+
 ## [2.0.0-mercury.1] — 2026-12-05
 
 Base: upstream **v2.0.0** (`cab1a40e`, released 2026-10-28), adopted wholesale (PR #1, U2).
