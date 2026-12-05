@@ -69,6 +69,8 @@ EOF
 # rustfsadmin/rustfsadmin. Alphanumeric so they are safe inside connection-string URLs.
 internal_block() {
   echo "PG_PASSWORD=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)"
+  echo "PG_AUTH_PASSWORD=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)"
+  echo "PG_AUTHENTICATOR_PASSWORD=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)"
   echo "STORAGE_ACCESS_KEY=mike$(tr -dc 'a-z0-9' </dev/urandom | head -c 12)"
   echo "STORAGE_SECRET_KEY=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)"
 }
