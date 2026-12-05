@@ -14,6 +14,9 @@ Base unchanged (upstream v2.0.0). Fork-only hardening after the cutover (PRs #5�
 - Edge `/healthz` proves edge + frontend + backend in one hop; yulior probes it (B8).
 - `./ailegal.sh smoke` performs a full upload round-trip through the public edge (C1).
 - 10 inherited CodeQL alerts dismissed on the fork with an audit comment (B9).
+- One Postgres password per role (`PG_PASSWORD`, `PG_AUTH_PASSWORD`, `PG_AUTHENTICATOR_PASSWORD`); PostgREST's login role no longer shares the superuser secret (B12).
+- Internal credentials move to `.env.internal`, interpolated by compose but never loaded into the app containers (B13).
+- Smoke upload cleanup runs on every exit path and removes the upload session (C2).
 
 ### What's next
 - U6: catch up to upstream main (734 commits past v2.0.0 at 2026-12-04; carries the cross-spawn
@@ -25,10 +28,9 @@ Base unchanged (upstream v2.0.0). Fork-only hardening after the cutover (PRs #5�
   `supabase_admin` before `up`); documented in the README and the deploy record.
 - Chat is silent until a model-provider key is set (A3 🔒).
 - The word-addin dependency-audit leg is red (31 dev-only advisories in Office add-in tooling, not deployed here) — B11.
-- One password serves postgres, supabase_auth_admin and authenticator (B12); the backend container inherits it via upstream `env_file` (B13).
 
 ### Best practices
-- Rotate internal credentials in this order: `rotate-internal` → ALTER ROLE as `supabase_admin` → `up` → `smoke`.
+- Rotate internal credentials in this order: `db:backup` → `rotate-internal` → ALTER ROLE as `supabase_admin` with psql variables → `up` → `smoke`.
 - Run `./ailegal.sh smoke` with the smoke credentials after every `up`; it now covers uploads.
 
 ## [2.0.0-mercury.1] — 2026-12-05

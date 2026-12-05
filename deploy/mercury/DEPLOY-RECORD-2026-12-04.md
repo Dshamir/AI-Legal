@@ -4,11 +4,11 @@
 
 | | Live (serving ailegal.nexless.cloud) | Merged to `main` |
 |---|---|---|
-| Code | branch `fix/c1-upload-smoke` @ `6d4a49cd` (= upstream **v2.0.0** + deploy layer + wrapper + B4 B7 B8 C1) — backend image from `923dc253`, frontend image from `a89e48ce` | `cb3925de` — the v1 fork tree (2026-05-25) |
+| Code | branch `fix/c2-smoke-cleanup` @ `483e9fde` (= upstream **v2.0.0** + deploy layer + wrapper + B4 B7 B8 C1 B12 B13 C2) — backend image from `923dc253`, frontend image from `a89e48ce` | `cb3925de` — the v1 fork tree (2026-05-25) |
 | Stack | compose project `ailegalv2`, worktree `/mnt/mercury/Software-DEV/AI-Legal.upstream-merge` | n/a |
 | Since | 2026-12-05 00:05Z (cutover) · 01:54Z (B4/B7/B8 redeploy) · 02:10Z (frontend B4 follow-up) | — |
 
-**Merged is not deployed, and here deployed is not merged.** PRs #1 → #8 (+ this record PR) on
+**Merged is not deployed, and here deployed is not merged.** PRs #1 → #13 on
 Dshamir/AI-Legal carry the live tree, stacked in order; until they merge, the main checkout stays
 the v1 tree and must not be started.
 
@@ -31,6 +31,9 @@ the v1 tree and must not be started.
 | PW13 | 10 CodeQL alerts on the fork dismissed "won't fix: inherited from upstream v2.0.0" (B9) | 12-05 02:0x | reopen via the code-scanning API |
 | PW14 | Frontend image rebuilt from `a89e48ce` (DOMPurify 3.5.1, ws 8.23.1) and recreated; edge untouched | 12-05 02:10 | `./ailegal.sh build frontend` from `923dc253`, `up` |
 | PW15 | Stacked branches b4→b7→b8→c1→record rebased and force-pushed (lease on the previous remote shas) | 12-05 02:0x | previous heads 923dc253 b01293ad a3d3f0cf 4731ff8b 93e2ec81 |
+| PW16 | `./ailegal.sh db:backup` → `backups/mike-v2-20261205T032204Z.sql.gz` (440 KB) | 12-05 03:22 | delete file |
+| PW17 | **B12/B13**: PG_*/STORAGE_* moved from `.env` to `.env.internal`; two new role passwords minted; ALTER ROLE supabase_auth_admin, authenticator (as `supabase_admin`, psql variables); stack recreated (db env changed → db restarted). /healthz back in 19 s, no auth failures logged | 12-05 03:22:05–03:22:24 | ALTER both roles back to PG_PASSWORD; merge the two files back into `.env`; `up` |
+| PW18 | `docker image prune -f`: 94 dangling images removed; disk 85 % → 81 % | 12-05 03:2x | none (build caches regenerate on next `build`) |
 
 ### Incident 2026-12-05 01:50–01:54Z — four-minute outage during B7
 
@@ -78,3 +81,4 @@ Database after init: 77 public tables, 166 rows in `schema_migrations`, 2 users,
 | 2026-12-05 00:05Z | upstream v2.0.0 + MERCURY layer | `a24e1b4f` | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
 | 2026-12-05 01:54Z | + B4 cross-spawn, B7 rotated creds, B8 /healthz, C1 upload smoke | `4731ff8b` (images `923dc253`) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
 | 2026-12-05 02:10Z | + frontend DOMPurify 3.5.1 / ws 8.23.1 (B4 follow-up), db-roles quoting | `6d4a49cd` (frontend image `a89e48ce`) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
+| 2026-12-05 03:22Z | + per-role Postgres passwords (B12), `.env.internal` split (B13), smoke cleanup (C2) | `483e9fde` (images unchanged) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |

@@ -22,6 +22,11 @@ facts (users, migrations, tables) are proven by `psql` output inside the stack, 
 | B8 | composite `/healthz` | DELIVERED | PR #7 · public /healthz 200 · yulior probes it **M** |
 | B9 | inherited CodeQL alerts | DELIVERED | 10/10 dismissed with audit comment; 0 open **M** |
 | C1 | upload round-trip in smoke | DELIVERED | PR #8 · PUT 200 · completed · cleanup 204 **M** |
+| B12 | one Postgres password per role | DELIVERED | PR #10 · auth/rest URLs carry distinct values, old shared password refused **M** |
+| B13 | DB credentials out of the app containers | DELIVERED | PR #11 · backend/workflow-sync env: 0 PG_/STORAGE_ keys **M** |
+| C2 | smoke cleanup on every path | DELIVERED | PR #12 · 0 live documents after run **M** |
+| F4 | prune dangling images | DELIVERED | 94 → 0, disk 85 % → 81 % **M** |
+| B10 | 01:50Z incident record | ACKNOWLEDGED | ALL REC 03:1xZ |
 | U3 | Re-port AI writing assistant | HOLD (by recommendation) | code at `rollback-pre-v2` |
 | B1 | Password recovery + SMTP | PARTIAL | recovery exists in v2; SMTP absent (Mailpit internal) |
 | B2 | v1 backend outage windows | CLOSED | v1 retired |
@@ -41,15 +46,15 @@ facts (users, migrations, tables) are proven by `psql` output inside the stack, 
 | Live gates | /health, /healthz, edge health, 13 containers | PASS | docker **M** | yes | 10 up, 3 one-shots exit 0 | 4-min outage 01:50–01:54Z during B7 (recorded) | order-of-operations | README rotation section |
 | Docs | runbook, deploy record, changelog, CLAUDE.md, memory | PASS | files **M** | yes | 5 files | — | — | — |
 | Durable state | memory, OUTSTANDING, RESUME-POINTER | PASS | files **M** | yes | 3 files | — | — | — |
-| Data writes | PW1–PW13 | PASS | deploy record **R** | yes | 13 writes, 13 undos named | incl. credential rotation, alert dismissals | — | — |
+| Data writes | PW1–PW18 | PASS | deploy record **R** | yes | 18 writes, 18 undos named | incl. two credential rotations, alert dismissals, prune | — | — |
 
 ## Counts (never percentages)
 
 | Delivered | Blocked on Admiral | Found, open | Evidence pending | Drafts unsent | Deferred |
 |---|---|---|---|---|---|
-| 9 (U2 U1 U5 U4 B4 B7 B8 B9 C1) | 3 (A1 A2 A3) | 7 (B5 SMTP, B10 incident ACK, B11 word-addin audit, B12 role passwords, B13 backend env, C2 smoke cleanup, U6 catch-up) | 0 | 0 | 1 (U3) |
+| 13 (U2 U1 U5 U4 B4 B7 B8 B9 C1 B12 B13 C2 F4) | 3 (A1 A2 A3) | 2 (B5 SMTP, B11 word-addin audit) | 0 | 0 | 2 (U3, U6) |
 
 ## Measured progress
 
-Mission (ALL REC directive): 5 of 5 GO codes delivered (B4 B7 B8 B9 C1); F2 waits on your merge, F1 on A1, F3 on HOLD.
+Mission (two ALL REC rounds): 9 of 9 GO codes delivered (B4 B7 B8 B9 C1 · B12 B13 C2 F4); F2 waits on your merge, F1 on A1, B11/U6/F3 on HOLD.
 Whole app, by phase: v2 base adopted · deployed · operated — hardening and feature re-port remain.
