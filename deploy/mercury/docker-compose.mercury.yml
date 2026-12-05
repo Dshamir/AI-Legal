@@ -10,8 +10,9 @@
 #   * signup is closed, Google auth is off, autoconfirm is off (Mailpit stays internal);
 #   * Sentry telemetry to the upstream project is disabled;
 #   * storage CORS allows the public origin so presigned browser uploads work via /mike/;
-#   * internal Postgres and RustFS credentials come from ${PG_PASSWORD} / ${STORAGE_*_KEY}
-#     instead of the upstream defaults (B7).
+#   * internal Postgres and RustFS credentials come from ${PG_PASSWORD} (superuser),
+#     ${PG_AUTH_PASSWORD} (supabase_auth_admin), ${PG_AUTHENTICATOR_PASSWORD} (authenticator)
+#     and ${STORAGE_*_KEY} instead of the upstream defaults (B7, B12).
 #
 # All values come from the root .env written by deploy/mercury/mint-env.sh. ailegal.sh
 # wraps the long compose command.
@@ -22,6 +23,9 @@ services:
     environment:
       JWT_SECRET: ${JWT_SECRET}
       POSTGRES_PASSWORD: ${PG_PASSWORD}
+      # read by db-roles.sh on first boot (B12: one password per role)
+      POSTGRES_AUTH_PASSWORD: ${PG_AUTH_PASSWORD}
+      POSTGRES_AUTHENTICATOR_PASSWORD: ${PG_AUTHENTICATOR_PASSWORD}
     volumes: !override
       - db_data:/var/lib/postgresql/data
       # Replaces upstream roles.sql: sets the two login passwords from POSTGRES_PASSWORD on
@@ -31,7 +35,7 @@ services:
   auth:
     environment:
       GOTRUE_JWT_SECRET: ${JWT_SECRET}
-      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${PG_PASSWORD}@db:5432/postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${PG_AUTH_PASSWORD}@db:5432/postgres
       GOTRUE_URI_ALLOW_LIST: "${FRONTEND_URL}/**"
       GOTRUE_DISABLE_SIGNUP: ${GOTRUE_DISABLE_SIGNUP:-true}
       GOTRUE_EXTERNAL_GOOGLE_ENABLED: "false"
@@ -40,7 +44,7 @@ services:
   rest:
     environment:
       PGRST_JWT_SECRET: ${JWT_SECRET}
-      PGRST_DB_URI: postgres://authenticator:${PG_PASSWORD}@db:5432/postgres
+      PGRST_DB_URI: postgres://authenticator:${PG_AUTHENTICATOR_PASSWORD}@db:5432/postgres
 
   gateway:
     ports: !reset []
