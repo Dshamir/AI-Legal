@@ -4,7 +4,7 @@
 
 | | Live (serving ailegal.nexless.cloud) | Merged to `main` |
 |---|---|---|
-| Code | branch `fix/c2-smoke-cleanup` @ `483e9fde` (= upstream **v2.0.0** + deploy layer + wrapper + B4 B7 B8 C1 B12 B13 C2) — backend image from `923dc253`, frontend image from `a89e48ce` | `cb3925de` — the v1 fork tree (2026-05-25) |
+| Code | branch `fix/c2-smoke-cleanup` @ `ed13d4c2` (= upstream **v2.0.0** + deploy layer + wrapper + B4 B7 B8 C1 B12 B13 C2) — backend image from `923dc253`, frontend image from `a89e48ce` | `cb3925de` — the v1 fork tree (2026-05-25) |
 | Stack | compose project `ailegalv2`, worktree `/mnt/mercury/Software-DEV/AI-Legal.upstream-merge` | n/a |
 | Since | 2026-12-05 00:05Z (cutover) · 01:54Z (B4/B7/B8 redeploy) · 02:10Z (frontend B4 follow-up) | — |
 
@@ -48,6 +48,18 @@ at 01:54Z. Cure recorded in the README (alter first, as `supabase_admin`, then `
 
 10 claims: 9 HELD, 1 refuted on query shape and then confirmed (dismissed CodeQL alerts live on the PR ref: `?pr=1&state=dismissed` → 10). Refuted on substance: "audit gate passes" — the gate reads the live advisory feed and three newer frontend advisories had appeared; cured in `a89e48ce` (frontend gate exit 0). Risks raised and their disposition: SQL splicing in `db-roles.sh` → fixed (`:'pw'`, `e303eabf`); one password for three roles → B12; backend inherits PG_PASSWORD via upstream `env_file` → B13; smoke cleanup skipped on failure path → C2; word-addin gate red (dev-only, not deployed) → B11.
 
+### Roaster round 3 (independent, read-only) — 03:3xZ
+
+14 claims, 14 HELD. Two verification caveats it caught in my own recipe: loopback inside the db
+container is `trust` in pg_hba, so password tests must use the container IP (done: each role logs
+in only with its own password; the old shared one is refused). Risks and disposition: smoke's
+session DELETE always got 409 (completed sessions cannot be cancelled) → removed, documented
+(`ed13d4c2`); wrapper would start a half-configured stack without `.env.internal` → now refuses;
+`rotate-internal` was unreachable for a pre-B13 `.env` → now migrates existing lines and mints only
+missing keys; internal credentials still reach db/auth/rest/storage containers as env (by design;
+B13 scope is the app containers) and `STORAGE_ACCESS_KEY` has 12 random chars (the secret key
+has 40). Seven completed `upload_sessions` rows from smoke runs remain as ordinary records.
+
 Cloud writes: **none** (Cloudflare tunnel, DNS and Access untouched — the origin port did not change).
 Mail: none. Credentials created: 8 random secrets in the worktree `.env` (never printed, never committed).
 
@@ -81,4 +93,4 @@ Database after init: 77 public tables, 166 rows in `schema_migrations`, 2 users,
 | 2026-12-05 00:05Z | upstream v2.0.0 + MERCURY layer | `a24e1b4f` | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
 | 2026-12-05 01:54Z | + B4 cross-spawn, B7 rotated creds, B8 /healthz, C1 upload smoke | `4731ff8b` (images `923dc253`) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
 | 2026-12-05 02:10Z | + frontend DOMPurify 3.5.1 / ws 8.23.1 (B4 follow-up), db-roles quoting | `6d4a49cd` (frontend image `a89e48ce`) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
-| 2026-12-05 03:22Z | + per-role Postgres passwords (B12), `.env.internal` split (B13), smoke cleanup (C2) | `483e9fde` (images unchanged) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
+| 2026-12-05 03:22Z | + per-role Postgres passwords (B12), `.env.internal` split (B13), smoke cleanup (C2) + roaster cures | `ed13d4c2` (images unchanged) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
