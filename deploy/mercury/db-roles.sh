@@ -4,7 +4,8 @@
 # Runs as supabase_admin: in the Supabase image "postgres" is not a superuser and cannot alter
 # privileged roles.
 set -euo pipefail
-psql -v ON_ERROR_STOP=1 -U supabase_admin -d postgres <<SQL
-alter role supabase_auth_admin with login password '${POSTGRES_PASSWORD}';
-alter role authenticator with login password '${POSTGRES_PASSWORD}';
+# The password is passed as a psql variable and quoted with :'pw', never spliced into the SQL text.
+psql -v ON_ERROR_STOP=1 -v pw="$POSTGRES_PASSWORD" -U supabase_admin -d postgres <<'SQL'
+alter role supabase_auth_admin with login password :'pw';
+alter role authenticator with login password :'pw';
 SQL
