@@ -16,7 +16,10 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT="${MIKE_PROJECT:-ailegalv2}"
-COMPOSE=(docker compose -p "$PROJECT" -f "$ROOT/docker-compose.yml" -f "$ROOT/deploy/mercury/docker-compose.mercury.yml")
+# Interpolation reads ./.env plus ./.env.internal (Postgres/RustFS credentials, B13). Only the
+# former is loaded into containers by upstream's env_file, so the backend never sees PG_*.
+COMPOSE=(docker compose -p "$PROJECT" --env-file "$ROOT/.env" -f "$ROOT/docker-compose.yml" -f "$ROOT/deploy/mercury/docker-compose.mercury.yml")
+[ -r "$ROOT/.env.internal" ] && COMPOSE=(docker compose -p "$PROJECT" --env-file "$ROOT/.env" --env-file "$ROOT/.env.internal" -f "$ROOT/docker-compose.yml" -f "$ROOT/deploy/mercury/docker-compose.mercury.yml")
 BACKUP_DIR="${MIKE_BACKUP_DIR:-$ROOT/backups}"
 LEGACY_EDGE="${MIKE_LEGACY_EDGE:-ailegal-nginx-1}"
 

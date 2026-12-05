@@ -7,7 +7,8 @@
 #   deploy/mercury/mint-env.sh mode <staging|production>
 #       Rewrites only the topology lines of an existing ./.env, keeping every secret.
 #   deploy/mercury/mint-env.sh rotate-internal
-#       Appends PG_PASSWORD / STORAGE_*_KEY to an .env that predates them (then follow the README).
+#       Writes ./.env.internal (PG_PASSWORD, PG_AUTH_PASSWORD, PG_AUTHENTICATOR_PASSWORD,
+#       STORAGE_*_KEY) for a deployment that predates it (then follow the README).
 #
 # staging    : http://127.0.0.1:8721, NODE_ENV=development (cookies work over plain http)
 # production : https://ailegal.nexless.cloud on 127.0.0.1:8716, NODE_ENV=production
@@ -18,6 +19,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ENV_FILE="$ROOT/.env"
+INTERNAL_FILE="$ROOT/.env.internal"   # credentials compose interpolates but never hands to the app containers (B13)
 PUBLIC_HOST="${MIKE_PUBLIC_HOST:-ailegal.nexless.cloud}"
 STAGING_PORT="${MIKE_STAGING_PORT:-8721}"
 PROD_PORT="${MIKE_PROD_PORT:-8716}"
@@ -79,9 +81,10 @@ internal_block() {
 # Does NOT change the running database: apply them with the ALTER ROLE steps in the README.
 cmd_rotate_internal() {
   [ -e "$ENV_FILE" ] || die "$ENV_FILE missing; run init first"
-  if grep -qE '^PG_PASSWORD=' "$ENV_FILE"; then die "PG_PASSWORD already present; remove the three lines first to re-mint"; fi
-  umask 077; { echo; echo "# --- internal credentials (B7) ---"; internal_block; } >> "$ENV_FILE"
-  echo "mint-env: internal credentials appended to $ENV_FILE"
+  [ -e "$INTERNAL_FILE" ] && die "$INTERNAL_FILE exists; move it aside to re-mint"
+  if grep -qE '^(PG_|STORAGE_)' "$ENV_FILE"; then die "PG_*/STORAGE_* lines still in $ENV_FILE; move them to $INTERNAL_FILE first"; fi
+  umask 077; { echo "# Mike v2 — internal credentials. Interpolated by compose, never loaded into app containers. Never commit."; internal_block; } > "$INTERNAL_FILE"
+  echo "mint-env: internal credentials written to $INTERNAL_FILE"
 }
 
 MODE_KEYS='MIKE_MODE|NODE_ENV|EDGE_PORT|FRONTEND_URL|API_PUBLIC_URL|SUPABASE_PUBLIC_URL|R2_PUBLIC_ENDPOINT_URL'
@@ -113,7 +116,6 @@ cmd_init() {
     for k in DOWNLOAD_SIGNING_SECRET USER_API_KEYS_ENCRYPTION_SECRET MCP_CONNECTORS_ENCRYPTION_SECRET SPOTLIGHT_NONCE_SECRET AUTH_HANDOFF_ENCRYPTION_SECRET; do
       echo "$k=$(openssl rand -hex 32)"
     done
-    internal_block
     echo
     echo "# --- model providers (fill in; the app also accepts per-user keys in Settings) ---"
     for k in ANTHROPIC_API_KEY GEMINI_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY; do
@@ -122,7 +124,8 @@ cmd_init() {
       echo "$k=$v"
     done
   } > "$ENV_FILE"
-  echo "mint-env: wrote $ENV_FILE ($mode)"
+  { echo "# Mike v2 — internal credentials. Interpolated by compose, never loaded into app containers. Never commit."; internal_block; } > "$INTERNAL_FILE"
+  echo "mint-env: wrote $ENV_FILE ($mode) and $INTERNAL_FILE"
 }
 
 cmd_mode() {
