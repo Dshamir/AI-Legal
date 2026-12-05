@@ -107,12 +107,17 @@ smoke_upload() {
     case "$status" in pending_upload*|uploaded*|verifying*|processing*|queued*|"") sleep 2 ;; *) break ;; esac
   done
   set -- $status; status="${1:--}"; local err="${2:--}"; doc="${3:--}"; [ "$doc" = "-" ] && doc=""
-  if [ "$err" != "-" ] || [ "$status" = "error" ] || [ "$status" = "failed" ]; then fail "upload processing: status=$status error=$err"; return 1; fi
-  pass "upload processed: status=$status${doc:+ document=$doc}"
+  local outcome=0
+  if [ "$err" != "-" ] || [ "$status" = "error" ] || [ "$status" = "failed" ]; then fail "upload processing: status=$status error=$err"; outcome=1
+  else pass "upload processed: status=$status${doc:+ document=$doc}"; fi
+  # Cleanup runs on every exit path once a document id is known (C2); the session itself is
+  # deleted too so a failed run leaves nothing behind.
   if [ -n "$doc" ]; then
     code="$(curl -s -b "$jar" --max-time 20 -X DELETE "$EDGE/api/single-documents/$doc" -H "Origin: ${FRONTEND_URL}" -o /dev/null -w '%{http_code}' || true)"
-    case "$code" in 200|202|204) pass "cleanup: document deleted $code" ;; *) say "cleanup: DELETE /api/single-documents/$doc answered $code (left in place)" ;; esac
+    case "$code" in 200|202|204) pass "cleanup: document deleted $code" ;; *) fail "cleanup: DELETE /api/single-documents/$doc answered $code (left in place)"; outcome=1 ;; esac
   fi
+  curl -s -b "$jar" --max-time 20 -X DELETE "$EDGE/api/upload-sessions/$sid" -H "Origin: ${FRONTEND_URL}" -o /dev/null || true
+  return $outcome
 }
 
 cmd_env_init() { "$ROOT/deploy/mercury/mint-env.sh" init "$@"; }
