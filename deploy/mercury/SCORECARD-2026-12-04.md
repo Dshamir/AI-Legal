@@ -1,7 +1,7 @@
 # Scorecard — Mike v2 adoption and cutover · session MERCURY-Mike-AI-Leagl-DEC03 · 2026-12-04/05
 
 Markdown twin of the Word evidence report (`.private-notes/SCORECARD-2026-12-04.docx`, not in git).
-Values marked **M** were re-measured at 2026-12-05 00:11Z; values marked **R** come from records (logs, git, CI).
+Values marked **M** were re-measured at 2026-12-05 02:10Z (rev 2); values marked **R** come from records (logs, git, CI).
 
 ## Evidence boundary
 
@@ -17,7 +17,7 @@ facts (users, migrations, tables) are proven by `psql` output inside the stack, 
 | U1 | MERCURY deployment layer | DELIVERED | PR #2 · `dbaaacc3` · compose config 1 published port, 0 demo secrets **M** |
 | U5 | ailegal.sh thin wrapper | DELIVERED | PR #3 · `a24e1b4f` · smoke 8/8 PASS **M** |
 | U4 🔒 | Production cutover to 8716 | DELIVERED | deploy record PW5 · public /health 200, 2 logins 200 **M** |
-| B4 | cross-spawn advisories (dependency-audit) | DELIVERED | PR #5 · audit gate passes · images redeployed **M** |
+| B4 | cross-spawn + newer frontend advisories (dependency-audit) | DELIVERED (backend ✅ frontend ✅) · word-addin leg → B11 | PR #5 · gate exit 0 in backend/frontend · frontend image redeployed 02:10Z **M** |
 | B7 | rotate internal Postgres/RustFS creds | DELIVERED (1 incident) | PR #6 · env masked `mike***`, no `:postgres@` in auth URL **M** |
 | B8 | composite `/healthz` | DELIVERED | PR #7 · public /healthz 200 · yulior probes it **M** |
 | B9 | inherited CodeQL alerts | DELIVERED | 10/10 dismissed with audit comment; 0 open **M** |
@@ -35,8 +35,8 @@ facts (users, migrations, tables) are proven by `psql` output inside the stack, 
 |---|---|---|---|---|---|---|---|---|
 | Work/commit | U2→U1→U5→record | PASS | git **R** | yes | 4 commits, 3 PRs + record PR | all codes committed | — | — |
 | Lint/typecheck | own files only | PASS | `bash -n`, `nginx -t`, `compose config` **M** | yes | 0 errors | upstream code untouched | shellcheck not installed | install shellcheck |
-| Test (upstream CI) | PR #1–#8 | PARTIAL | GitHub Actions **R** | yes | PR #1 final: pass 19 · fail 4 (audit ×3, CodeQL) · PR #5–#8 pending at write time | audit cured by B4 (local gate passes); CodeQL alerts dismissed as inherited (B9) | CI re-run on #5 not yet complete | re-check `gh pr checks 5` |
-| Review | roaster (independent agent) | PASS | live probes **M** | yes | 10 held · 0 refuted · 0 unverifiable | 2 cures applied (db-init health, Connection map) | — | — |
+| Test (upstream CI) | PR #1–#9 | PARTIAL | GitHub Actions **R** | yes | #5 before follow-up: pass 13 · fail 2 (audit frontend, word-addin) · pending 7; re-run after `a89e48ce` pending at write time | frontend audit cured locally (exit 0); word-addin stays red (B11, dev-only, not deployed) | advisory feed is live — the gate is a moving target | B11; U6 catch-up |
+| Review | roaster (independent agent) ×2 | PASS | live probes **M** | yes | round 1: 10 held · round 2: 9 held, 1 query-shape refute confirmed, 1 substantive refute (audit gate) cured | 4 cures applied over both rounds; 4 risks → B11 B12 B13 C2 | — | — |
 | Smoke | staging 8721 → prod 8716 → public | PASS | curl **M** | yes | 13/13 (incl. upload round-trip) | real cookie login + presigned PUT via public edge | — | — |
 | Live gates | /health, /healthz, edge health, 13 containers | PASS | docker **M** | yes | 10 up, 3 one-shots exit 0 | 4-min outage 01:50–01:54Z during B7 (recorded) | order-of-operations | README rotation section |
 | Docs | runbook, deploy record, changelog, CLAUDE.md, memory | PASS | files **M** | yes | 5 files | — | — | — |
@@ -47,7 +47,7 @@ facts (users, migrations, tables) are proven by `psql` output inside the stack, 
 
 | Delivered | Blocked on Admiral | Found, open | Evidence pending | Drafts unsent | Deferred |
 |---|---|---|---|---|---|
-| 9 (U2 U1 U5 U4 B4 B7 B8 B9 C1) | 3 (A1 A2 A3) | 2 (B5 SMTP, U6 upstream catch-up) | 0 | 0 | 1 (U3) |
+| 9 (U2 U1 U5 U4 B4 B7 B8 B9 C1) | 3 (A1 A2 A3) | 7 (B5 SMTP, B10 incident ACK, B11 word-addin audit, B12 role passwords, B13 backend env, C2 smoke cleanup, U6 catch-up) | 0 | 0 | 1 (U3) |
 
 ## Measured progress
 

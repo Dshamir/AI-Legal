@@ -8,7 +8,7 @@ adds on top of each upstream tag.
 Base unchanged (upstream v2.0.0). Fork-only hardening after the cutover (PRs #5–#9).
 
 ### What's new
-- cross-spawn pinned ≥ 7.1.2 in all three workspaces; the upstream dependency-audit gate passes (B4).
+- cross-spawn pinned ≥ 7.1.2 in all three workspaces; frontend DOMPurify 3.5.1, ws 8.23.1, decode-uri-component 0.5.1; the dependency-audit gate passes for backend and frontend (B4).
 - Internal Postgres and RustFS credentials come from `.env`, not upstream defaults; first-boot
   `db-roles.sh`; `mint-env.sh rotate-internal` (B7).
 - Edge `/healthz` proves edge + frontend + backend in one hop; yulior probes it (B8).
@@ -24,6 +24,8 @@ Base unchanged (upstream v2.0.0). Fork-only hardening after the cutover (PRs #5�
 - Four-minute outage 2026-12-05 01:50–01:54Z while rotating credentials (ALTER ROLE must run as
   `supabase_admin` before `up`); documented in the README and the deploy record.
 - Chat is silent until a model-provider key is set (A3 🔒).
+- The word-addin dependency-audit leg is red (31 dev-only advisories in Office add-in tooling, not deployed here) — B11.
+- One password serves postgres, supabase_auth_admin and authenticator (B12); the backend container inherits it via upstream `env_file` (B13).
 
 ### Best practices
 - Rotate internal credentials in this order: `rotate-internal` → ALTER ROLE as `supabase_admin` → `up` → `smoke`.
