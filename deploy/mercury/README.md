@@ -10,7 +10,7 @@ the Cloudflare tunnel `mercury`, origin `127.0.0.1:8716`. Compose project `aileg
 | `docker-compose.yml` (upstream) | the whole stack: Supabase Postgres 17, GoTrue, PostgREST, gateway, RustFS, Mailpit, Redis, backend, frontend |
 | `deploy/mercury/docker-compose.mercury.yml` | MERCURY layer: no published ports except `edge`, real JWT secret, signup closed, Sentry off |
 | `deploy/mercury/edge.conf` | the one listener: `/`→frontend, `/auth/v1/`→gateway, `/mike/`→storage, `/health`→backend |
-| `deploy/mercury/mint-env.sh` | writes `./.env`; `mode staging|production` flips the topology lines only |
+| `deploy/mercury/mint-env.sh` | writes `./.env` and `./.env.internal`; `mode staging|production` flips the topology lines only; `rotate-internal` re-mints the internal file |
 | `deploy/mercury/storage-cors.json` | bucket CORS for presigned browser uploads from the public origin |
 | `./ailegal.sh` | operator verbs (see `./ailegal.sh help`) |
 
@@ -40,26 +40,35 @@ production (`https://ailegal.nexless.cloud`, `NODE_ENV=production`), recreates t
 for `/health`, and runs the smoke. The v1 containers and `ailegal_*` volumes are left in place
 for rollback: `docker start ailegal-nginx-1` after `./ailegal.sh down` puts v1 back on 8716.
 
-## Rotating internal credentials (B7)
+## Internal credentials (B7, B12, B13)
 
-Postgres (`postgres`, `supabase_auth_admin`, `authenticator`) and RustFS take their passwords from
-`PG_PASSWORD`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY` in `.env`. A fresh volume gets them on
-first boot (`deploy/mercury/db-roles.sh`). An existing volume must be altered **before** `up`, and
-as `supabase_admin` — in the Supabase image `postgres` is not a superuser:
+Postgres and RustFS credentials live in **`./.env.internal`** (mode 600, gitignored), one value per
+role: `PG_PASSWORD` (superuser `postgres`), `PG_AUTH_PASSWORD` (`supabase_auth_admin`),
+`PG_AUTHENTICATOR_PASSWORD` (`authenticator`), `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`.
+`ailegal.sh` passes the file to compose with `--env-file` for interpolation only; upstream's
+`env_file: .env` on backend/workflow-sync never sees it, so the app containers hold no database
+password (they get `R2_*` explicitly). A fresh volume sets the role passwords on first boot
+(`deploy/mercury/db-roles.sh`). An existing volume must be altered **before** `up`, as
+`supabase_admin` — in the Supabase image `postgres` is not a superuser — with psql variables, never
+by splicing the value into SQL:
 
 ```bash
-deploy/mercury/mint-env.sh rotate-internal          # appends the three lines (or edit them)
-set -a; . ./.env; set +a
-docker exec ailegalv2-db-1 psql -U supabase_admin -d postgres -c \
-  "alter role postgres with password '$PG_PASSWORD';
-   alter role supabase_auth_admin with password '$PG_PASSWORD';
-   alter role authenticator with password '$PG_PASSWORD';"
+./ailegal.sh db:backup
+mv .env.internal .env.internal.old && deploy/mercury/mint-env.sh rotate-internal   # new values
+set -a; . ./.env.internal; set +a
+docker exec -i ailegalv2-db-1 psql -v ON_ERROR_STOP=1 -U supabase_admin -d postgres \
+  -v su="$PG_PASSWORD" -v au="$PG_AUTH_PASSWORD" -v ar="$PG_AUTHENTICATOR_PASSWORD" <<'SQL'
+alter role postgres with password :'su';
+alter role supabase_auth_admin with password :'au';
+alter role authenticator with password :'ar';
+SQL
 ./ailegal.sh up && ./ailegal.sh smoke
 ```
 
 Doing `up` first (or running the ALTER as `postgres`) leaves auth/rest restart-looping on the old
-password — that was a four-minute outage on 2026-12-05 01:50Z. RustFS needs no data change; new
-keys apply on container recreate.
+password — that was a four-minute outage on 2026-12-05 01:50Z. Changing `PG_PASSWORD` also
+recreates the `db` container (its env changes): ~20 s of database restart. RustFS needs no data
+change; new keys apply on container recreate.
 
 ## Health
 
@@ -88,7 +97,7 @@ Upgrading to a newer upstream tag: merge the tag into `main`, `./ailegal.sh buil
 - **No model-provider key** is set in `.env` (the v1 stack had none either). Chat answers need
   `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY` in `.env` or a per-user key in Settings.
 - **No outbound SMTP.** Mailpit catches auth mail inside the network; nobody receives it by email.
-- **Internal credentials** are rotated per deployment (see above); the upstream defaults are gone.
+- **Internal credentials** are per deployment and per role (see above); the upstream defaults are gone.
 - **pgAdmin / GlitchTip paths** (`/pgadmin`, `/glitchtip`, `/rest`) from v1 no longer exist; the
   Cloudflare Access application covering them can be retired.
 - **v1 fork-only features** (AI writing assistant) are not in v2; the code stays reachable in git
