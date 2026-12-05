@@ -41,7 +41,7 @@ facts (users, migrations, tables) are proven by `psql` output inside the stack, 
 | Work/commit | U2→U1→U5→record | PASS | git **R** | yes | 4 commits, 3 PRs + record PR | all codes committed | — | — |
 | Lint/typecheck | own files only | PASS | `bash -n`, `nginx -t`, `compose config` **M** | yes | 0 errors | upstream code untouched | shellcheck not installed | install shellcheck |
 | Test (upstream CI) | PR #1–#9 | PARTIAL | GitHub Actions **R** | yes | #5 before follow-up: pass 13 · fail 2 (audit frontend, word-addin) · pending 7; re-run after `a89e48ce` pending at write time | frontend audit cured locally (exit 0); word-addin stays red (B11, dev-only, not deployed) | advisory feed is live — the gate is a moving target | B11; U6 catch-up |
-| Review | roaster (independent agent) ×2 | PASS | live probes **M** | yes | round 1: 10 held · round 2: 9 held, 1 query-shape refute confirmed, 1 substantive refute (audit gate) cured | 4 cures applied over both rounds; 4 risks → B11 B12 B13 C2 | — | — |
+| Review | roaster (independent agent) ×3 | PASS | live probes **M** | yes | r1: 10 held · r2: 9 held + 1 substantive refute cured · r3: 14 held, 4 risks → 3 cured, 1 noted | 7 cures applied over three rounds | — | — |
 | Smoke | staging 8721 → prod 8716 → public | PASS | curl **M** | yes | 13/13 (incl. upload round-trip) | real cookie login + presigned PUT via public edge | — | — |
 | Live gates | /health, /healthz, edge health, 13 containers | PASS | docker **M** | yes | 10 up, 3 one-shots exit 0 | 4-min outage 01:50–01:54Z during B7 (recorded) | order-of-operations | README rotation section |
 | Docs | runbook, deploy record, changelog, CLAUDE.md, memory | PASS | files **M** | yes | 5 files | — | — | — |
