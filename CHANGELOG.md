@@ -26,6 +26,8 @@ Base: upstream **v2.0.0** (`cab1a40e`, released 2026-10-28), adopted wholesale (
 - No outbound SMTP: recovery mail stays in the internal Mailpit (`./ailegal.sh mail`).
 - v1 `/pgadmin`, `/glitchtip`, `/rest` paths are gone; the Cloudflare Access app for them is stale.
 - Live tree is not yet on `main` (see deploy record: "merged is not deployed").
+- Upstream CI on the fork: `dependency-audit` fails on cross-spawn advisories published after the
+  v2.0.0 tag (Windows-only); CodeQL reports 10 alerts in upstream files (inherited, B9).
 
 ### Best practices
 - Operate only from the worktree's `./ailegal.sh`; never start the v1 compose project.

@@ -30,7 +30,7 @@ facts (users, migrations, tables) are proven by `psql` output inside the stack, 
 |---|---|---|---|---|---|---|---|---|
 | Work/commit | U2→U1→U5→record | PASS | git **R** | yes | 4 commits, 3 PRs + record PR | all codes committed | — | — |
 | Lint/typecheck | own files only | PASS | `bash -n`, `nginx -t`, `compose config` **M** | yes | 0 errors | upstream code untouched | shellcheck not installed | install shellcheck |
-| Test (upstream CI) | PR #1/#2/#3 | PARTIAL | GitHub Actions **R** | yes | pass 9 · fail 3 · pending 10 (PR #1 at 00:11Z) | 3 fails = dependency-audit (cross-spawn GHSA, Windows-only) | advisories newer than tag | bump to upstream ≥ v2.1.0 (B4) |
+| Test (upstream CI) | PR #1/#2/#3 | PARTIAL | GitHub Actions **R** | yes | pass 9 · fail 3 · pending 10 (PR #1 at 00:11Z) | 4 fails = dependency-audit ×3 (cross-spawn GHSA, Windows-only) + CodeQL (10 inherited upstream alerts) | advisories newer than tag; upstream code | B4 bump to ≥ v2.1.0; B9 triage/dismiss inherited |
 | Review | roaster (independent agent) | PASS | live probes **M** | yes | 10 held · 0 refuted · 0 unverifiable | 2 cures applied (db-init health, Connection map) | — | — |
 | Smoke | staging 8721 → prod 8716 → public | PASS | curl **M** | yes | 8/8 loopback, 9/9 public | real cookie login both accounts | upload round-trip not exercised | C1 |
 | Live gates | /health, edge health, 13 containers | PASS | docker **M** | yes | 10 up, 3 one-shots exit 0, 0 restarts | — | — | — |
@@ -42,7 +42,7 @@ facts (users, migrations, tables) are proven by `psql` output inside the stack, 
 
 | Delivered | Blocked on Admiral | Found, open | Evidence pending | Drafts unsent | Deferred |
 |---|---|---|---|---|---|
-| 4 (U2 U1 U5 U4) | 2 (A1 A2) | 4 (B4 audit, B5 SMTP, B6 LLM key, B7 internal creds) | 1 (C1 upload round-trip) | 0 | 1 (U3) |
+| 4 (U2 U1 U5 U4) | 2 (A1 A2) | 5 (B4 audit, B5 SMTP, B6 LLM key, B7 internal creds, B9 CodeQL inherited) | 1 (C1 upload round-trip) | 0 | 1 (U3) |
 
 ## Measured progress
 
