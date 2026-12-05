@@ -79,12 +79,32 @@ internal_block() {
 
 # rotate-internal: add the internal credential lines to an existing .env that predates them.
 # Does NOT change the running database: apply them with the ALTER ROLE steps in the README.
+# rotate-internal: write ./.env.internal. Any PG_*/STORAGE_* lines still in ./.env (a pre-B13
+# deployment) are MOVED over unchanged — they match the running database and store — and only the
+# keys that are missing get minted. With no such lines everything is minted fresh, which means the
+# ALTER ROLE steps in the README (and a RustFS re-key: recreate storage + createbucket) must follow.
 cmd_rotate_internal() {
   [ -e "$ENV_FILE" ] || die "$ENV_FILE missing; run init first"
   [ -e "$INTERNAL_FILE" ] && die "$INTERNAL_FILE exists; move it aside to re-mint"
-  if grep -qE '^(PG_|STORAGE_)' "$ENV_FILE"; then die "PG_*/STORAGE_* lines still in $ENV_FILE; move them to $INTERNAL_FILE first"; fi
-  umask 077; { echo "# Mike v2 — internal credentials. Interpolated by compose, never loaded into app containers. Never commit."; internal_block; } > "$INTERNAL_FILE"
-  echo "mint-env: internal credentials written to $INTERNAL_FILE"
+  local carried minted=""
+  carried="$(grep -E '^(PG_PASSWORD|PG_AUTH_PASSWORD|PG_AUTHENTICATOR_PASSWORD|STORAGE_ACCESS_KEY|STORAGE_SECRET_KEY)=' "$ENV_FILE" || true)"
+  umask 077
+  {
+    echo "# Mike v2 — internal credentials. Interpolated by compose, never loaded into app containers. Never commit."
+    [ -n "$carried" ] && echo "$carried"
+    internal_block | while IFS= read -r line; do
+      k="${line%%=*}"
+      if ! printf '%s\n' "$carried" | grep -qE "^$k="; then echo "$line"; minted="$minted $k"; fi
+    done
+  } > "$INTERNAL_FILE"
+  if [ -n "$carried" ]; then
+    local tmp; tmp="$(mktemp)"
+    grep -vE '^(PG_PASSWORD|PG_AUTH_PASSWORD|PG_AUTHENTICATOR_PASSWORD|STORAGE_ACCESS_KEY|STORAGE_SECRET_KEY)=|^# --- internal credentials' "$ENV_FILE" > "$tmp"
+    cat "$tmp" > "$ENV_FILE"; rm -f "$tmp"
+    echo "mint-env: moved $(printf '%s\n' "$carried" | wc -l) existing line(s) from $ENV_FILE into $INTERNAL_FILE; minted the rest"
+  else
+    echo "mint-env: minted all internal credentials into $INTERNAL_FILE — apply them to the running stack per the README before 'up'"
+  fi
 }
 
 MODE_KEYS='MIKE_MODE|NODE_ENV|EDGE_PORT|FRONTEND_URL|API_PUBLIC_URL|SUPABASE_PUBLIC_URL|R2_PUBLIC_ENDPOINT_URL'
