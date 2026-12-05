@@ -9,7 +9,9 @@
 #     the root .env are minted from it (deploy/mercury/mint-env.sh);
 #   * signup is closed, Google auth is off, autoconfirm is off (Mailpit stays internal);
 #   * Sentry telemetry to the upstream project is disabled;
-#   * storage CORS allows the public origin so presigned browser uploads work via /mike/.
+#   * storage CORS allows the public origin so presigned browser uploads work via /mike/;
+#   * internal Postgres and RustFS credentials come from ${PG_PASSWORD} / ${STORAGE_*_KEY}
+#     instead of the upstream defaults (B7).
 #
 # All values come from the root .env written by deploy/mercury/mint-env.sh. ailegal.sh
 # wraps the long compose command.
@@ -19,10 +21,17 @@ services:
     ports: !reset []
     environment:
       JWT_SECRET: ${JWT_SECRET}
+      POSTGRES_PASSWORD: ${PG_PASSWORD}
+    volumes: !override
+      - db_data:/var/lib/postgresql/data
+      # Replaces upstream roles.sql: sets the two login passwords from POSTGRES_PASSWORD on
+      # first boot. Existing volumes: see deploy/mercury/README.md "Rotating internal credentials".
+      - ./deploy/mercury/db-roles.sh:/docker-entrypoint-initdb.d/zz-roles.sh:ro
 
   auth:
     environment:
       GOTRUE_JWT_SECRET: ${JWT_SECRET}
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${PG_PASSWORD}@db:5432/postgres
       GOTRUE_URI_ALLOW_LIST: "${FRONTEND_URL}/**"
       GOTRUE_DISABLE_SIGNUP: ${GOTRUE_DISABLE_SIGNUP:-true}
       GOTRUE_EXTERNAL_GOOGLE_ENABLED: "false"
@@ -31,6 +40,7 @@ services:
   rest:
     environment:
       PGRST_JWT_SECRET: ${JWT_SECRET}
+      PGRST_DB_URI: postgres://authenticator:${PG_PASSWORD}@db:5432/postgres
 
   gateway:
     ports: !reset []
@@ -40,16 +50,30 @@ services:
 
   storage:
     ports: !reset []
+    environment:
+      RUSTFS_ACCESS_KEY: ${STORAGE_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${STORAGE_SECRET_KEY}
 
   # One-shot: inherits the postgres image healthcheck but never runs a server, so without
   # this it is reported "unhealthy" after exiting 0.
   db-init:
     healthcheck:
       disable: true
+    environment:
+      DB: postgres://postgres:${PG_PASSWORD}@db:5432/postgres
+      DATABASE_URL: postgres://postgres:${PG_PASSWORD}@db:5432/postgres
 
   createbucket:
+    environment:
+      AWS_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${STORAGE_SECRET_KEY}
     volumes: !override
       - ./deploy/mercury/storage-cors.json:/storage-cors.json:ro
+
+  workflow-sync:
+    environment:
+      - R2_ACCESS_KEY_ID=${STORAGE_ACCESS_KEY}
+      - R2_SECRET_ACCESS_KEY=${STORAGE_SECRET_KEY}
 
   redis:
     ports: !reset []
@@ -59,6 +83,8 @@ services:
     environment:
       - NODE_ENV=${NODE_ENV:-production}
       - R2_PUBLIC_ENDPOINT_URL=${R2_PUBLIC_ENDPOINT_URL}
+      - R2_ACCESS_KEY_ID=${STORAGE_ACCESS_KEY}
+      - R2_SECRET_ACCESS_KEY=${STORAGE_SECRET_KEY}
       - SENTRY_DISABLED=true
 
   frontend:

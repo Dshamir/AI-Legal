@@ -6,6 +6,8 @@
 #       model-provider keys that are set in OLD_ENV, if given.
 #   deploy/mercury/mint-env.sh mode <staging|production>
 #       Rewrites only the topology lines of an existing ./.env, keeping every secret.
+#   deploy/mercury/mint-env.sh rotate-internal
+#       Appends PG_PASSWORD / STORAGE_*_KEY to an .env that predates them (then follow the README).
 #
 # staging    : http://127.0.0.1:8721, NODE_ENV=development (cookies work over plain http)
 # production : https://ailegal.nexless.cloud on 127.0.0.1:8716, NODE_ENV=production
@@ -63,6 +65,23 @@ EOF
   esac
 }
 
+# Internal (network-only) credentials replacing the upstream defaults postgres/postgres and
+# rustfsadmin/rustfsadmin. Alphanumeric so they are safe inside connection-string URLs.
+internal_block() {
+  echo "PG_PASSWORD=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)"
+  echo "STORAGE_ACCESS_KEY=mike$(tr -dc 'a-z0-9' </dev/urandom | head -c 12)"
+  echo "STORAGE_SECRET_KEY=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)"
+}
+
+# rotate-internal: add the internal credential lines to an existing .env that predates them.
+# Does NOT change the running database: apply them with the ALTER ROLE steps in the README.
+cmd_rotate_internal() {
+  [ -e "$ENV_FILE" ] || die "$ENV_FILE missing; run init first"
+  if grep -qE '^PG_PASSWORD=' "$ENV_FILE"; then die "PG_PASSWORD already present; remove the three lines first to re-mint"; fi
+  umask 077; { echo; echo "# --- internal credentials (B7) ---"; internal_block; } >> "$ENV_FILE"
+  echo "mint-env: internal credentials appended to $ENV_FILE"
+}
+
 MODE_KEYS='MIKE_MODE|NODE_ENV|EDGE_PORT|FRONTEND_URL|API_PUBLIC_URL|SUPABASE_PUBLIC_URL|R2_PUBLIC_ENDPOINT_URL'
 
 cmd_init() {
@@ -92,6 +111,7 @@ cmd_init() {
     for k in DOWNLOAD_SIGNING_SECRET USER_API_KEYS_ENCRYPTION_SECRET MCP_CONNECTORS_ENCRYPTION_SECRET SPOTLIGHT_NONCE_SECRET AUTH_HANDOFF_ENCRYPTION_SECRET; do
       echo "$k=$(openssl rand -hex 32)"
     done
+    internal_block
     echo
     echo "# --- model providers (fill in; the app also accepts per-user keys in Settings) ---"
     for k in ANTHROPIC_API_KEY GEMINI_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY; do
@@ -122,5 +142,6 @@ cmd_mode() {
 case "${1:-}" in
   init) shift; cmd_init "$@" ;;
   mode) shift; cmd_mode "$@" ;;
+  rotate-internal) cmd_rotate_internal ;;
   *) sed -n '2,15p' "$0"; exit 2 ;;
 esac
