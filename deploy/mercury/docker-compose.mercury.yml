@@ -41,6 +41,12 @@ services:
   storage:
     ports: !reset []
 
+  # One-shot: inherits the postgres image healthcheck but never runs a server, so without
+  # this it is reported "unhealthy" after exiting 0.
+  db-init:
+    healthcheck:
+      disable: true
+
   createbucket:
     volumes: !override
       - ./deploy/mercury/storage-cors.json:/storage-cors.json:ro
