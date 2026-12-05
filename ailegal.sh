@@ -18,8 +18,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT="${MIKE_PROJECT:-ailegalv2}"
 # Interpolation reads ./.env plus ./.env.internal (Postgres/RustFS credentials, B13). Only the
 # former is loaded into containers by upstream's env_file, so the backend never sees PG_*.
-COMPOSE=(docker compose -p "$PROJECT" --env-file "$ROOT/.env" -f "$ROOT/docker-compose.yml" -f "$ROOT/deploy/mercury/docker-compose.mercury.yml")
-[ -r "$ROOT/.env.internal" ] && COMPOSE=(docker compose -p "$PROJECT" --env-file "$ROOT/.env" --env-file "$ROOT/.env.internal" -f "$ROOT/docker-compose.yml" -f "$ROOT/deploy/mercury/docker-compose.mercury.yml")
+# Without .env.internal the auth/rest URLs would interpolate to an empty password, so refuse to
+# run any stack verb instead of starting a half-configured stack.
+COMPOSE=(docker compose -p "$PROJECT" --env-file "$ROOT/.env" --env-file "$ROOT/.env.internal" -f "$ROOT/docker-compose.yml" -f "$ROOT/deploy/mercury/docker-compose.mercury.yml")
+need_internal() { [ -r "$ROOT/.env.internal" ] || die "$ROOT/.env.internal missing — run deploy/mercury/mint-env.sh rotate-internal (see deploy/mercury/README.md)"; }
 BACKUP_DIR="${MIKE_BACKUP_DIR:-$ROOT/backups}"
 LEGACY_EDGE="${MIKE_LEGACY_EDGE:-ailegal-nginx-1}"
 
@@ -31,7 +33,7 @@ say()  { printf '\033[1;34m[ailegal]\033[0m %s\n' "$*"; }
 pass() { printf '  \033[1;32mPASS\033[0m %s\n' "$*"; }
 fail() { printf '  \033[1;31mFAIL\033[0m %s\n' "$*"; }
 die()  { echo "ailegal: $*" >&2; exit 1; }
-need_env() { [ -f .env ] || die "no ./.env — run: ./ailegal.sh env:init <staging|production>"; }
+need_env() { [ -f .env ] || die "no ./.env — run: ./ailegal.sh env:init <staging|production>"; need_internal; }
 
 # Run a command inside the compose network (curl image), for admin/auth/mail calls that
 # must never leave the host.
@@ -110,13 +112,17 @@ smoke_upload() {
   local outcome=0
   if [ "$err" != "-" ] || [ "$status" = "error" ] || [ "$status" = "failed" ]; then fail "upload processing: status=$status error=$err"; outcome=1
   else pass "upload processed: status=$status${doc:+ document=$doc}"; fi
-  # Cleanup runs on every exit path once a document id is known (C2); the session itself is
-  # deleted too so a failed run leaves nothing behind.
+  # Cleanup runs on every exit path once a document id is known (C2). The upload session row
+  # itself stays: the API only cancels sessions still in pending_upload (409 otherwise), and a
+  # completed session is an ordinary application record.
   if [ -n "$doc" ]; then
     code="$(curl -s -b "$jar" --max-time 20 -X DELETE "$EDGE/api/single-documents/$doc" -H "Origin: ${FRONTEND_URL}" -o /dev/null -w '%{http_code}' || true)"
     case "$code" in 200|202|204) pass "cleanup: document deleted $code" ;; *) fail "cleanup: DELETE /api/single-documents/$doc answered $code (left in place)"; outcome=1 ;; esac
+  elif [ "$outcome" = 1 ]; then
+    # No document yet: cancel the session if it is still pending so nothing dangles.
+    code="$(curl -s -b "$jar" --max-time 20 -X DELETE "$EDGE/api/upload-sessions/$sid" -H "Origin: ${FRONTEND_URL}" -o /dev/null -w '%{http_code}' || true)"
+    say "cleanup: upload session cancel answered $code"
   fi
-  curl -s -b "$jar" --max-time 20 -X DELETE "$EDGE/api/upload-sessions/$sid" -H "Origin: ${FRONTEND_URL}" -o /dev/null || true
   return $outcome
 }
 
