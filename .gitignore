@@ -36,3 +36,8 @@ backend/supabase/*
 
 # Local review artifact; it is a nested repository, not application source.
 /pr-267-analysis-site/
+
+# fork-local operator notes and generated passwords
+.private-notes/
+# ./ailegal.sh db:backup output
+backups/
