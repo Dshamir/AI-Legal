@@ -125,9 +125,12 @@ cmd_rotate_storage() {
   grep -qE '^STORAGE_ACCESS_KEY=' "$INTERNAL_FILE" || die "$INTERNAL_FILE has no STORAGE_ACCESS_KEY line"
   umask 077
   cp -p "$INTERNAL_FILE" "$INTERNAL_FILE.old"
-  local tmp; tmp="$(mktemp)"
+  # new file built beside the old one (same filesystem, mode 600 from mktemp), then renamed over it:
+  # the swap is atomic and a failure leaves .env.internal untouched
+  local tmp; tmp="$(mktemp "$INTERNAL_FILE.XXXXXX")"
+  trap 'rm -f "$tmp"' EXIT
   { grep -vE '^STORAGE_(ACCESS|SECRET)_KEY=' "$INTERNAL_FILE"; storage_block; } > "$tmp"
-  cat "$tmp" > "$INTERNAL_FILE"; rm -f "$tmp"
+  mv "$tmp" "$INTERNAL_FILE"; trap - EXIT
   chmod 600 "$INTERNAL_FILE" "$INTERNAL_FILE.old"
   echo "mint-env: re-minted STORAGE_ACCESS_KEY and STORAGE_SECRET_KEY in $INTERNAL_FILE (previous kept as $INTERNAL_FILE.old); apply with ./ailegal.sh up"
 }
