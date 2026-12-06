@@ -94,3 +94,11 @@ Database after init: 77 public tables, 166 rows in `schema_migrations`, 2 users,
 | 2026-12-05 01:54Z | + B4 cross-spawn, B7 rotated creds, B8 /healthz, C1 upload smoke | `4731ff8b` (images `923dc253`) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
 | 2026-12-05 02:10Z | + frontend DOMPurify 3.5.1 / ws 8.23.1 (B4 follow-up), db-roles quoting | `6d4a49cd` (frontend image `a89e48ce`) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
 | 2026-12-05 03:22Z | + per-role Postgres passwords (B12), `.env.internal` split (B13), smoke cleanup (C2) + roaster cures | `ed13d4c2` (images unchanged) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
+
+## ALL REC round 3 — 2026-12-06 02:32–02:40Z
+
+No production, cloud or data write. Live re-measured: public `/health` `/healthz` `/login` 200; 10 services up, 3 one-shots exit 0; 0 dangling images; disk 81 %. PRs #1–#13 all still open; CI on #10–#13 green except the word-addin dependency-audit leg (B11).
+
+- F5 delivered: session scratchpad cleared (16 files; the 3 rendered compose configs and the login output were shredded because they carried resolved secrets). Nothing in git or on the stack changed.
+- Gate cured: shellcheck 0.11.0 now runs (from the session venv). `ailegal.sh`: 2 cosmetic warnings (SC2155 line 162, SC2034 line 174) → C3; `deploy/mercury/db-roles.sh` and `deploy/mercury/mint-env.sh`: clean.
+- Code collision resolved: the old F5 (`.env.internal.old` leftover, none exists) is now F6.
