@@ -9,6 +9,9 @@
 #   deploy/mercury/mint-env.sh rotate-internal
 #       Writes ./.env.internal (PG_PASSWORD, PG_AUTH_PASSWORD, PG_AUTHENTICATOR_PASSWORD,
 #       STORAGE_*_KEY) for a deployment that predates it (then follow the README).
+#   deploy/mercury/mint-env.sh rotate-storage
+#       Re-mints only STORAGE_ACCESS_KEY / STORAGE_SECRET_KEY in ./.env.internal, keeping the
+#       previous file as ./.env.internal.old. Apply with `./ailegal.sh up` (no database step).
 #
 # staging    : http://127.0.0.1:8721, NODE_ENV=development (cookies work over plain http)
 # production : https://ailegal.nexless.cloud on 127.0.0.1:8716, NODE_ENV=production
@@ -73,7 +76,13 @@ internal_block() {
   echo "PG_PASSWORD=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)"
   echo "PG_AUTH_PASSWORD=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)"
   echo "PG_AUTHENTICATOR_PASSWORD=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)"
-  echo "STORAGE_ACCESS_KEY=mike$(tr -dc 'a-z0-9' </dev/urandom | head -c 12)"
+  storage_block
+}
+
+# Access key: 20 characters (the S3 / MinIO-compatible ceiling), 16 of them random from
+# [A-Za-z0-9] — about 95 bits. Secret: 40 random characters (B14; was 12 random a-z0-9).
+storage_block() {
+  echo "STORAGE_ACCESS_KEY=mike$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 16)"
   echo "STORAGE_SECRET_KEY=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)"
 }
 
@@ -105,6 +114,22 @@ cmd_rotate_internal() {
   else
     echo "mint-env: minted all internal credentials into $INTERNAL_FILE — apply them to the running stack per the README before 'up'"
   fi
+}
+
+# rotate-storage: re-key RustFS. Only the two STORAGE_* lines change; the Postgres lines are kept
+# byte-for-byte. RustFS takes the new root keys on recreate and keeps its data, so `up` is the whole
+# apply step. The previous file stays as .env.internal.old until the rotation is verified (F6).
+cmd_rotate_storage() {
+  [ -e "$INTERNAL_FILE" ] || die "$INTERNAL_FILE missing; run rotate-internal first"
+  [ -e "$INTERNAL_FILE.old" ] && die "$INTERNAL_FILE.old exists; verify and delete the last rotation first"
+  grep -qE '^STORAGE_ACCESS_KEY=' "$INTERNAL_FILE" || die "$INTERNAL_FILE has no STORAGE_ACCESS_KEY line"
+  umask 077
+  cp -p "$INTERNAL_FILE" "$INTERNAL_FILE.old"
+  local tmp; tmp="$(mktemp)"
+  { grep -vE '^STORAGE_(ACCESS|SECRET)_KEY=' "$INTERNAL_FILE"; storage_block; } > "$tmp"
+  cat "$tmp" > "$INTERNAL_FILE"; rm -f "$tmp"
+  chmod 600 "$INTERNAL_FILE" "$INTERNAL_FILE.old"
+  echo "mint-env: re-minted STORAGE_ACCESS_KEY and STORAGE_SECRET_KEY in $INTERNAL_FILE (previous kept as $INTERNAL_FILE.old); apply with ./ailegal.sh up"
 }
 
 MODE_KEYS='MIKE_MODE|NODE_ENV|EDGE_PORT|FRONTEND_URL|API_PUBLIC_URL|SUPABASE_PUBLIC_URL|R2_PUBLIC_ENDPOINT_URL'
@@ -168,5 +193,6 @@ case "${1:-}" in
   init) shift; cmd_init "$@" ;;
   mode) shift; cmd_mode "$@" ;;
   rotate-internal) cmd_rotate_internal ;;
-  *) sed -n '2,15p' "$0"; exit 2 ;;
+  rotate-storage) cmd_rotate_storage ;;
+  *) sed -n '2,18p' "$0"; exit 2 ;;
 esac
