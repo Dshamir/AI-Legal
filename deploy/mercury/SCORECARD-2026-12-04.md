@@ -1,7 +1,7 @@
 # Scorecard — Mike v2 adoption and cutover · session MERCURY-Mike-AI-Leagl-DEC03 · 2026-12-04/05
 
 Markdown twin of the Word evidence report (`.private-notes/SCORECARD-2026-12-04.docx`, not in git).
-Values marked **M** were re-measured at 2026-12-05 02:10Z (rev 2); values marked **R** come from records (logs, git, CI).
+Values marked **M** were re-measured at 2026-12-06 13:40Z (rev 5, four ALL REC rounds, four roaster rounds); values marked **R** come from records (logs, git, CI).
 
 ## Evidence boundary
 
@@ -22,6 +22,13 @@ facts (users, migrations, tables) are proven by `psql` output inside the stack, 
 | B8 | composite `/healthz` | DELIVERED | PR #7 · public /healthz 200 · yulior probes it **M** |
 | B9 | inherited CodeQL alerts | DELIVERED | 10/10 dismissed with audit comment; 0 open **M** |
 | C1 | upload round-trip in smoke | DELIVERED | PR #8 · PUT 200 · completed · cleanup 204 **M** |
+| B12 | one Postgres password per role | DELIVERED | PR #10 · auth/rest URLs carry distinct values, old shared password refused **M** |
+| B13 | DB credentials out of the app containers | DELIVERED | PR #11 · backend/workflow-sync env: 0 PG_/STORAGE_ keys **M** |
+| C2 | smoke cleanup on every path | DELIVERED | PR #12 · 0 live documents after run **M** |
+| F4 | prune dangling images | DELIVERED | 94 → 0, disk 85 % → 81 % **M** |
+| C3 | shellcheck-clean wrapper | DELIVERED | PR #14 · `bb6416a2` · 0 warnings across 3 scripts · smoke 13/13 ×2 · db:backup exercised **M** |
+| F5 | session scratchpad cleanup | DELIVERED | 16 files removed on 2026-12-06 02:33Z, 4 shredded (rendered compose configs, login output) **M** |
+| B10 | 01:50Z incident record | ACKNOWLEDGED | ALL REC 03:1xZ |
 | U3 | Re-port AI writing assistant | HOLD (by recommendation) | code at `rollback-pre-v2` |
 | B1 | Password recovery + SMTP | PARTIAL | recovery exists in v2; SMTP absent (Mailpit internal) |
 | B2 | v1 backend outage windows | CLOSED | v1 retired |
@@ -34,22 +41,22 @@ facts (users, migrations, tables) are proven by `psql` output inside the stack, 
 | Gate | Graph | Status | Provenance | Calibrated | Evidence | Summary | Gap | Cure |
 |---|---|---|---|---|---|---|---|---|
 | Work/commit | U2→U1→U5→record | PASS | git **R** | yes | 4 commits, 3 PRs + record PR | all codes committed | — | — |
-| Lint/typecheck | own files only | PASS | `bash -n`, `nginx -t`, `compose config` **M** | yes | 0 errors | upstream code untouched | shellcheck not installed | install shellcheck |
+| Lint/typecheck | own files only | PASS | `bash -n`, `nginx -t`, `compose config`, shellcheck 0.11.0 **M** | yes | 0 errors · shellcheck -S warning: 0 findings across ailegal.sh, db-roles.sh, mint-env.sh (was 4, all ailegal.sh) | upstream code untouched | — | — |
 | Test (upstream CI) | PR #1–#9 | PARTIAL | GitHub Actions **R** | yes | #5 before follow-up: pass 13 · fail 2 (audit frontend, word-addin) · pending 7; re-run after `a89e48ce` pending at write time | frontend audit cured locally (exit 0); word-addin stays red (B11, dev-only, not deployed) | advisory feed is live — the gate is a moving target | B11; U6 catch-up |
-| Review | roaster (independent agent) ×2 | PASS | live probes **M** | yes | round 1: 10 held · round 2: 9 held, 1 query-shape refute confirmed, 1 substantive refute (audit gate) cured | 4 cures applied over both rounds; 4 risks → B11 B12 B13 C2 | — | — |
+| Review | roaster (independent agent) ×3 | PASS | live probes **M** | yes | r1: 10 held · r2: 9 held + 1 substantive refute cured · r3: 14 held, 4 risks → 3 cured, 1 noted | 7 cures applied over three rounds | — | — |
 | Smoke | staging 8721 → prod 8716 → public | PASS | curl **M** | yes | 13/13 (incl. upload round-trip) | real cookie login + presigned PUT via public edge | — | — |
 | Live gates | /health, /healthz, edge health, 13 containers | PASS | docker **M** | yes | 10 up, 3 one-shots exit 0 | 4-min outage 01:50–01:54Z during B7 (recorded) | order-of-operations | README rotation section |
 | Docs | runbook, deploy record, changelog, CLAUDE.md, memory | PASS | files **M** | yes | 5 files | — | — | — |
 | Durable state | memory, OUTSTANDING, RESUME-POINTER | PASS | files **M** | yes | 3 files | — | — | — |
-| Data writes | PW1–PW13 | PASS | deploy record **R** | yes | 13 writes, 13 undos named | incl. credential rotation, alert dismissals | — | — |
+| Data writes | PW1–PW19 | PASS | deploy record **R** | yes | 19 writes, 19 undos named | incl. two credential rotations, alert dismissals, prune | — | — |
 
 ## Counts (never percentages)
 
 | Delivered | Blocked on Admiral | Found, open | Evidence pending | Drafts unsent | Deferred |
 |---|---|---|---|---|---|
-| 9 (U2 U1 U5 U4 B4 B7 B8 B9 C1) | 3 (A1 A2 A3) | 7 (B5 SMTP, B10 incident ACK, B11 word-addin audit, B12 role passwords, B13 backend env, C2 smoke cleanup, U6 catch-up) | 0 | 0 | 1 (U3) |
+| 15 (U2 U1 U5 U4 B4 B7 B8 B9 C1 B12 B13 C2 F4 F5 C3) | 3 (A1 A2 A3) | 2 (B5 SMTP, B11 word-addin audit) | 0 | 0 | 2 (U3, U6) |
 
 ## Measured progress
 
-Mission (ALL REC directive): 5 of 5 GO codes delivered (B4 B7 B8 B9 C1); F2 waits on your merge, F1 on A1, F3 on HOLD.
+Mission (four ALL REC rounds): 11 of 11 GO codes delivered (B4 B7 B8 B9 C1 · B12 B13 C2 F4 · F5 · C3); F2 waits on your merge (#1–#14 open at 2026-12-06 13:22Z; order #1…#12, #14, #13), F1 on A1, B11/B14/U6/F3 on HOLD.
 Whole app, by phase: v2 base adopted · deployed · operated — hardening and feature re-port remain.

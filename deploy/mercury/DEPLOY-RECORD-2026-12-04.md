@@ -4,11 +4,11 @@
 
 | | Live (serving ailegal.nexless.cloud) | Merged to `main` |
 |---|---|---|
-| Code | branch `fix/c1-upload-smoke` @ `6d4a49cd` (= upstream **v2.0.0** + deploy layer + wrapper + B4 B7 B8 C1) — backend image from `923dc253`, frontend image from `a89e48ce` | `cb3925de` — the v1 fork tree (2026-05-25) |
+| Code | branch `fix/c2-smoke-cleanup` @ `ed13d4c2` (= upstream **v2.0.0** + deploy layer + wrapper + B4 B7 B8 C1 B12 B13 C2) — backend image from `923dc253`, frontend image from `a89e48ce` | `cb3925de` — the v1 fork tree (2026-05-25) |
 | Stack | compose project `ailegalv2`, worktree `/mnt/mercury/Software-DEV/AI-Legal.upstream-merge` | n/a |
 | Since | 2026-12-05 00:05Z (cutover) · 01:54Z (B4/B7/B8 redeploy) · 02:10Z (frontend B4 follow-up) | — |
 
-**Merged is not deployed, and here deployed is not merged.** PRs #1 → #8 (+ this record PR) on
+**Merged is not deployed, and here deployed is not merged.** PRs #1 → #13 on
 Dshamir/AI-Legal carry the live tree, stacked in order; until they merge, the main checkout stays
 the v1 tree and must not be started.
 
@@ -31,6 +31,9 @@ the v1 tree and must not be started.
 | PW13 | 10 CodeQL alerts on the fork dismissed "won't fix: inherited from upstream v2.0.0" (B9) | 12-05 02:0x | reopen via the code-scanning API |
 | PW14 | Frontend image rebuilt from `a89e48ce` (DOMPurify 3.5.1, ws 8.23.1) and recreated; edge untouched | 12-05 02:10 | `./ailegal.sh build frontend` from `923dc253`, `up` |
 | PW15 | Stacked branches b4→b7→b8→c1→record rebased and force-pushed (lease on the previous remote shas) | 12-05 02:0x | previous heads 923dc253 b01293ad a3d3f0cf 4731ff8b 93e2ec81 |
+| PW16 | `./ailegal.sh db:backup` → `backups/mike-v2-20261205T032204Z.sql.gz` (440 KB) | 12-05 03:22 | delete file |
+| PW17 | **B12/B13**: PG_*/STORAGE_* moved from `.env` to `.env.internal`; two new role passwords minted; ALTER ROLE supabase_auth_admin, authenticator (as `supabase_admin`, psql variables); stack recreated (db env changed → db restarted). /healthz back in 19 s, no auth failures logged | 12-05 03:22:05–03:22:24 | ALTER both roles back to PG_PASSWORD; merge the two files back into `.env`; `up` |
+| PW18 | `docker image prune -f`: 94 dangling images removed; disk 85 % → 81 % | 12-05 03:2x | none (build caches regenerate on next `build`) |
 
 ### Incident 2026-12-05 01:50–01:54Z — four-minute outage during B7
 
@@ -44,6 +47,18 @@ at 01:54Z. Cure recorded in the README (alter first, as `supabase_admin`, then `
 ### Roaster (independent agent, read-only) — 02:0xZ
 
 10 claims: 9 HELD, 1 refuted on query shape and then confirmed (dismissed CodeQL alerts live on the PR ref: `?pr=1&state=dismissed` → 10). Refuted on substance: "audit gate passes" — the gate reads the live advisory feed and three newer frontend advisories had appeared; cured in `a89e48ce` (frontend gate exit 0). Risks raised and their disposition: SQL splicing in `db-roles.sh` → fixed (`:'pw'`, `e303eabf`); one password for three roles → B12; backend inherits PG_PASSWORD via upstream `env_file` → B13; smoke cleanup skipped on failure path → C2; word-addin gate red (dev-only, not deployed) → B11.
+
+### Roaster round 3 (independent, read-only) — 03:3xZ
+
+14 claims, 14 HELD. Two verification caveats it caught in my own recipe: loopback inside the db
+container is `trust` in pg_hba, so password tests must use the container IP (done: each role logs
+in only with its own password; the old shared one is refused). Risks and disposition: smoke's
+session DELETE always got 409 (completed sessions cannot be cancelled) → removed, documented
+(`ed13d4c2`); wrapper would start a half-configured stack without `.env.internal` → now refuses;
+`rotate-internal` was unreachable for a pre-B13 `.env` → now migrates existing lines and mints only
+missing keys; internal credentials still reach db/auth/rest/storage containers as env (by design;
+B13 scope is the app containers) and `STORAGE_ACCESS_KEY` has 12 random chars (the secret key
+has 40). Seven completed `upload_sessions` rows from smoke runs remain as ordinary records.
 
 Cloud writes: **none** (Cloudflare tunnel, DNS and Access untouched — the origin port did not change).
 Mail: none. Credentials created: 8 random secrets in the worktree `.env` (never printed, never committed).
@@ -78,3 +93,20 @@ Database after init: 77 public tables, 166 rows in `schema_migrations`, 2 users,
 | 2026-12-05 00:05Z | upstream v2.0.0 + MERCURY layer | `a24e1b4f` | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
 | 2026-12-05 01:54Z | + B4 cross-spawn, B7 rotated creds, B8 /healthz, C1 upload smoke | `4731ff8b` (images `923dc253`) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
 | 2026-12-05 02:10Z | + frontend DOMPurify 3.5.1 / ws 8.23.1 (B4 follow-up), db-roles quoting | `6d4a49cd` (frontend image `a89e48ce`) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
+| 2026-12-05 03:22Z | + per-role Postgres passwords (B12), `.env.internal` split (B13), smoke cleanup (C2) + roaster cures | `ed13d4c2` (images unchanged) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
+
+## ALL REC round 3 — 2026-12-06 02:32–02:40Z
+
+No production, cloud or data write. Live re-measured: public `/health` `/healthz` `/login` 200; 10 services up, 3 one-shots exit 0; 0 dangling images; disk 81 %. PRs #1–#13 all still open; CI on #10–#13 green except the word-addin dependency-audit leg (B11).
+
+- F5 delivered: session scratchpad cleared (16 files; the 3 rendered compose configs and the login output were shredded because they carried resolved secrets). Nothing in git or on the stack changed.
+- Gate cured: shellcheck 0.11.0 now runs (from the session venv). `ailegal.sh`: 2 cosmetic warnings (SC2155 line 162, SC2034 line 174) → C3; `deploy/mercury/db-roles.sh` and `deploy/mercury/mint-env.sh`: clean.
+- Code collision resolved: the old F5 (`.env.internal.old` leftover, none exists) is now F6.
+
+## ALL REC round 4 — 2026-12-06 13:22–13:40Z (C3)
+
+- C3 delivered: `ailegal.sh` shellcheck-clean, commit `bb6416a2`, PR #14 (`fix/c3-shellcheck` → `fix/c2-smoke-cleanup`); PR #13 rebased on top and retargeted. Merge order is now #1 … #12, #14, #13. The live wrapper on disk is the C3 version (one file, 5+/4−, no behaviour change); containers and images untouched.
+- Gates: `bash -n` ok · shellcheck 0.11.0 `-S warning` 0 findings on three scripts (was 4) · smoke 13/13 twice via the public hostname · `db:backup` run to exercise the changed line.
+- PW19: `backups/mike-v2-20261206T132316Z.sql.gz` (444 KB) written by that `db:backup`. Undo: delete the file.
+- Roaster round 4: see below.
+- Roaster round 4 (independent, read-only): 9 claims HELD, 0 refuted — diffstat, shellcheck before/after (2 warnings → 0 at `-S warning`; the SC2086 note also cleared), `bash -n`, no reads of `$i`/`$_` anywhere, directive scoped to one line, live wrapper byte-identical to `bb6416a2`, public `/healthz` 200. Risks: R1 `db:backup` now aborts if `date` fails instead of writing `mike-v2-.sql.gz` (failure-path only, the safer behaviour; noted here and in PR #14); R2 the smoke_upload tidy-ups cleared an info-level finding beyond the warning scope (harmless); R3 pre-existing info-level SC2015 ×9 and SC1091 ×2 remain (out of scope, no info gate adopted).
