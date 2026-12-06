@@ -12,6 +12,7 @@
 #   ./ailegal.sh accounts:smoke                  # once: dedicated smoke login, kept in ./.env.internal (C4)
 #   ./ailegal.sh mail                            # last Mailpit messages (recovery links live here)
 #   ./ailegal.sh db:psql [sql] | db:backup | db:restore <file.sql.gz>
+#   ./ailegal.sh backup:install-timer            # nightly db:backup + mirror copy, keep 7 (C5)
 #   ./ailegal.sh cutover                         # stop the legacy v1 edge on 8716, go production, up
 set -euo pipefail
 
@@ -199,6 +200,19 @@ cmd_db_backup() {
     rm -f "$f.part"; die "db:backup failed; no file written"
   fi
 }
+# backup:install-timer — (re)install the systemd user timer for deploy/mercury/backup-nightly.sh with
+# this checkout's path. Re-run after moving the checkout (F2). Needs `loginctl enable-linger` to run
+# while nobody is logged in.
+cmd_backup_install_timer() {
+  local dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user" u
+  mkdir -p "$dir"
+  for u in ailegal-backup.service ailegal-backup.timer; do
+    sed "s#@ROOT@#$ROOT#g" "$ROOT/deploy/mercury/systemd/$u" > "$dir/$u"
+  done
+  systemctl --user daemon-reload
+  systemctl --user enable --now ailegal-backup.timer >/dev/null
+  pass "ailegal-backup.timer installed for $ROOT; next run: $(systemctl --user show ailegal-backup.timer -p NextElapseUSecRealtime --value)"
+}
 cmd_db_restore() { local f="${1:-}"; [ -r "$f" ] || die "db:restore <file.sql.gz>"; gunzip -c "$f" | "${COMPOSE[@]}" exec -T db psql -U postgres -d postgres; }
 
 cmd_cutover() {
@@ -212,7 +226,7 @@ cmd_cutover() {
   EDGE="http://127.0.0.1:${EDGE_PORT}" cmd_smoke
 }
 
-cmd_help() { sed -n '2,17p' "$0"; }
+cmd_help() { sed -n '2,18p' "$0"; }
 
 case "${1:-help}" in
   up) shift; cmd_up "$@" ;;            down) shift; cmd_down "$@" ;;
@@ -221,7 +235,8 @@ case "${1:-help}" in
   health) cmd_health ;;                smoke) cmd_smoke ;;
   env:init) shift; cmd_env_init "$@" ;; mode) shift; cmd_mode "$@" ;;
   accounts:create) shift; cmd_accounts_create "$@" ;;
-  accounts:list) cmd_accounts_list ;;  accounts:smoke) cmd_accounts_smoke ;;  mail) cmd_mail ;;
+  accounts:list) cmd_accounts_list ;;  accounts:smoke) cmd_accounts_smoke ;;
+  backup:install-timer) cmd_backup_install_timer ;;  mail) cmd_mail ;;
   db:psql) shift; cmd_db_psql "${1:-}" ;; db:backup) cmd_db_backup ;; db:restore) shift; cmd_db_restore "$@" ;;
   cutover) cmd_cutover ;;
   help|-h|--help) cmd_help ;;
