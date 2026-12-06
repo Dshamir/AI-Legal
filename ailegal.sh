@@ -78,6 +78,7 @@ cmd_smoke() {
   code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -I "$EDGE/mike/" || true)"; case "$code" in 200|400|403|404) pass "storage route via edge $code" ;; *) fail "storage route via edge $code"; rc=1 ;; esac
   body="$(curl -s --max-time 15 -X POST "$EDGE/api/auth/login" -H 'Content-Type: application/json' -H "Origin: ${FRONTEND_URL}" -d '{"email":"smoke@invalid.local","password":"not-a-real-password"}' -o /dev/null -w '%{http_code}' || true)"
   case "$body" in 400|401|422) pass "auth login route answers $body for bad credentials" ;; *) fail "auth login route $body"; rc=1 ;; esac
+  smoke_ratelimit_keys || rc=1
   if [ -n "${MIKE_SMOKE_EMAIL:-}" ] && [ -n "${MIKE_SMOKE_PASSWORD:-}" ]; then
     local jar; jar="$(mktemp)"
     # body on stdin from the printf builtin: the password never appears in a process's arguments (B17)
@@ -100,6 +101,27 @@ cmd_smoke() {
 # Upload round-trip (C1): create an upload session for a synthetic PDF, PUT it to the presigned
 # URL (which goes through the edge's /mike/ route when R2_PUBLIC_ENDPOINT_URL is the edge), seal
 # it, wait for processing, then delete the resulting document. Needs an authenticated cookie jar.
+# Rate limits must key on the client, not on the edge (B18). Cloudflare appends the client address
+# to X-Forwarded-For; the edge's `/` route passes it through and the backend keys on its last entry.
+# Two random documentation-range addresses (RFC 5737) must land in separate buckets: if the edge ever
+# appended its own peer address, both would share one and the second count would follow the first.
+ratelimit_remaining() {
+  curl -s -o /dev/null -D - --max-time 10 "$EDGE/api/projects" -H "X-Forwarded-For: $1" \
+    | tr -d '\r' | awk -F': ' 'tolower($1) == "ratelimit-remaining" { print $2 }'
+}
+smoke_ratelimit_keys() {
+  local a b ra1 ra2 rb
+  a="192.0.2.$((RANDOM % 250 + 1))"; b="198.51.100.$((RANDOM % 250 + 1))"
+  ra1="$(ratelimit_remaining "$a")"; ra2="$(ratelimit_remaining "$a")"; rb="$(ratelimit_remaining "$b")"
+  local v; for v in "$ra1" "$ra2" "$rb"; do
+    case "$v" in ''|*[!0-9]*) fail "rate-limit headers missing or odd ('$ra1' '$ra2' '$rb')"; return 1 ;; esac
+  done
+  if [ "$ra2" -eq $((ra1 - 1)) ] && [ "$rb" -ne $((ra2 - 1)) ]; then
+    pass "rate limits keyed per client ($a $ra1->$ra2, $b $rb)"; return 0
+  fi
+  fail "rate limits look shared across clients ($a $ra1->$ra2, $b $rb)"; return 1
+}
+
 smoke_upload() {
   local jar="$1" pdf sid fid url ctype code body status doc
   pdf="$(mktemp --suffix=.pdf)"
