@@ -1,0 +1,11 @@
+# Installed by `./ailegal.sh backup:install-timer`.
+[Unit]
+Description=Mike v2 nightly database backup (C5)
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

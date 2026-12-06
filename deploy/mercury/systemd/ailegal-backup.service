@@ -1,0 +1,10 @@
+# Installed by `./ailegal.sh backup:install-timer`, which replaces @ROOT@ with the checkout path.
+[Unit]
+Description=Mike v2 nightly database backup (C5)
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=@ROOT@
+ExecStart=@ROOT@/deploy/mercury/backup-nightly.sh
+Nice=10
