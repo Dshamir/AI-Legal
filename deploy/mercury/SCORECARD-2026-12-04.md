@@ -26,6 +26,7 @@ facts (users, migrations, tables) are proven by `psql` output inside the stack, 
 | B13 | DB credentials out of the app containers | DELIVERED | PR #11 · backend/workflow-sync env: 0 PG_/STORAGE_ keys **M** |
 | C2 | smoke cleanup on every path | DELIVERED | PR #12 · 0 live documents after run **M** |
 | F4 | prune dangling images | DELIVERED | 94 → 0, disk 85 % → 81 % **M** |
+| F5 | session scratchpad cleanup | DELIVERED | 16 files removed on 2026-12-06 02:33Z, 4 shredded (rendered compose configs, login output) **M** |
 | B10 | 01:50Z incident record | ACKNOWLEDGED | ALL REC 03:1xZ |
 | U3 | Re-port AI writing assistant | HOLD (by recommendation) | code at `rollback-pre-v2` |
 | B1 | Password recovery + SMTP | PARTIAL | recovery exists in v2; SMTP absent (Mailpit internal) |
@@ -39,7 +40,7 @@ facts (users, migrations, tables) are proven by `psql` output inside the stack, 
 | Gate | Graph | Status | Provenance | Calibrated | Evidence | Summary | Gap | Cure |
 |---|---|---|---|---|---|---|---|---|
 | Work/commit | U2→U1→U5→record | PASS | git **R** | yes | 4 commits, 3 PRs + record PR | all codes committed | — | — |
-| Lint/typecheck | own files only | PASS | `bash -n`, `nginx -t`, `compose config` **M** | yes | 0 errors | upstream code untouched | shellcheck not installed | install shellcheck |
+| Lint/typecheck | own files only | PASS | `bash -n`, `nginx -t`, `compose config`, shellcheck 0.11.0 **M** | yes | 0 errors · shellcheck: 2 cosmetic warnings in ailegal.sh (SC2155, SC2034), 0 in db-roles.sh / mint-env.sh | upstream code untouched | 2 cosmetic warnings | C3 |
 | Test (upstream CI) | PR #1–#9 | PARTIAL | GitHub Actions **R** | yes | #5 before follow-up: pass 13 · fail 2 (audit frontend, word-addin) · pending 7; re-run after `a89e48ce` pending at write time | frontend audit cured locally (exit 0); word-addin stays red (B11, dev-only, not deployed) | advisory feed is live — the gate is a moving target | B11; U6 catch-up |
 | Review | roaster (independent agent) ×3 | PASS | live probes **M** | yes | r1: 10 held · r2: 9 held + 1 substantive refute cured · r3: 14 held, 4 risks → 3 cured, 1 noted | 7 cures applied over three rounds | — | — |
 | Smoke | staging 8721 → prod 8716 → public | PASS | curl **M** | yes | 13/13 (incl. upload round-trip) | real cookie login + presigned PUT via public edge | — | — |
@@ -52,9 +53,9 @@ facts (users, migrations, tables) are proven by `psql` output inside the stack, 
 
 | Delivered | Blocked on Admiral | Found, open | Evidence pending | Drafts unsent | Deferred |
 |---|---|---|---|---|---|
-| 13 (U2 U1 U5 U4 B4 B7 B8 B9 C1 B12 B13 C2 F4) | 3 (A1 A2 A3) | 2 (B5 SMTP, B11 word-addin audit) | 0 | 0 | 2 (U3, U6) |
+| 14 (U2 U1 U5 U4 B4 B7 B8 B9 C1 B12 B13 C2 F4 F5) | 3 (A1 A2 A3) | 3 (B5 SMTP, B11 word-addin audit, C3 shellcheck cosmetics) | 0 | 0 | 2 (U3, U6) |
 
 ## Measured progress
 
-Mission (two ALL REC rounds): 9 of 9 GO codes delivered (B4 B7 B8 B9 C1 · B12 B13 C2 F4); F2 waits on your merge, F1 on A1, B11/U6/F3 on HOLD.
+Mission (three ALL REC rounds): 10 of 10 GO codes delivered (B4 B7 B8 B9 C1 · B12 B13 C2 F4 · F5); F2 waits on your merge (#1–#13 open at 2026-12-06 02:32Z), F1 on A1, B11/B14/U6/F3 on HOLD, C3 awaits GO.
 Whole app, by phase: v2 base adopted · deployed · operated — hardening and feature re-port remain.
