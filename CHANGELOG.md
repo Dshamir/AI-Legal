@@ -5,7 +5,7 @@ adds on top of each upstream tag.
 
 ## [2.1.0-mercury.1] — 2026-12-06
 
-Base: **upstream v2.1.0** (43 commits over v2.0.0: chat-list performance migration, settings and onboarding UI, observability, one backend image for db-init, workflow-sync and backend). Fork PRs #17–#21; merge order #1 … #12, #14, #15, #16, #17, #18, #19, #20, #21, #13. Live since 2026-12-06 21:34Z.
+Base: **upstream v2.1.0** (43 commits over v2.0.0: chat-list performance migration, settings and onboarding UI, observability, one backend image for db-init, workflow-sync and backend). Fork PRs #17–#23; merge order #1 … #12, #14, #15, #16, #17, #18, #19, #20, #21, #22, #23, #13. Live since 2026-12-06 21:34Z.
 
 ### What's new
 - Upstream v2.1.0 adopted; fork dependency pins kept; images are fork-local (`mike-backend:mercury`, `mike-frontend:mercury`) and never pulled from upstream's registry (U6, PR #19).
@@ -13,11 +13,15 @@ Base: **upstream v2.1.0** (43 commits over v2.0.0: chat-list performance migrati
 - Nightly database backup at 03:30 local with a copy on a second disk, newest 7 kept (C5, PR #18).
 - `db:restore` works on the Supabase image: `supabase_admin`, deferred foreign keys, empty-volume guard, error report (B15, PR #20).
 - Presigned uploads work on non-default ports such as staging 8721 (B16, PR #21).
+- The nightly checks the exact file it asked for, requires pg_dumpall's completion trailer, and prunes by the date in the name (C6, PR #22).
+- Passwords and the service key no longer appear in process arguments (B17, PR #23).
+- `db:restore` refuses when it cannot count users, fails on connection errors, and keeps the target's role passwords (B15 follow-up).
 
 ### What's next
 - A3: one model-provider key so chat answers.
 - B5: an outbound mail relay.
 - F2: merge the stack, then move production to the main checkout.
+- B18: forward the proxy headers on the edge's `/` route after a staging run.
 
 ### Known issues
 - Chat and drafting return a provider error until A3.

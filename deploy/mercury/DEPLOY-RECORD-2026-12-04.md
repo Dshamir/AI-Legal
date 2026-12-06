@@ -186,3 +186,23 @@ Production writes (each with undo):
 | PW36 | 21:33:58–21:34:07 | **Cutover**: live tree → `d04f7fba`; backend, frontend, db-init, workflow-sync recreated on v2.1.0 images; db-init applied `20261029_01_chat_overview_candidates` (ledger 166 → 167); edge force-recreated to load B16. 9 s. Smoke 13/13 unattended; public `/health` `/healthz` `/login` `/settings` 200, `/pgadmin` 404; 0 error lines in backend/frontend logs | `git checkout fix/c5-nightly-backup && ./ailegal.sh up` (v2.0.0 compose names `mike-backend:local` / `ailegalv2-frontend`, both still present), recreate edge; the migration only replaces a function with the same signature |
 
 Restore drill (B15), all on staging: `psql -U postgres` → 504 errors, 0 users; as `supabase_admin` → 0 users (GoTrue columns missing on a fresh volume); after `up db auth` → users back, identities/sessions/tokens 0 (FK order); `SET` in-stream → lost on `\connect`; `PGOPTIONS=-c session_replication_role=replica` → full parity. The new `db:restore` encodes the last procedure.
+
+### Roaster r6 (independent, read-only) and cures — 21:36–21:53Z
+
+10 of 12 claims held. Two were refuted in part: B15 "fails on unexpected errors", and the B16 log evidence (the edge `log_format` has no Host). It also raised 6 risks.
+
+| Risk | Cure | Evidence |
+|---|---|---|
+| 1 `db:restore` prints PASS when psql never connected; a failed count opens the empty-volume guard | B15 follow-up `16436758`: count must succeed and be numeric; pipeline exit checked; FATAL/psql error/PANIC fail | staging: db stopped → refused; fresh volume → parity; non-empty → refused |
+| 2 forced restore resets role passwords to the dump's hashes | same commit: `ALTER ROLE … PASSWORD` filtered (4 of 28 role statements) | staging: rest 0 password failures, real login 200 |
+| 3 password and service key visible in process arguments | B17 `e3acf681` (PR #23): curl config / body on stdin from the printf builtin | ps sniffer (control 5 hits): accounts:create 0, smoke 0 |
+| 4 nightly picks the dump by mtime, gzip -t only | C6 `9be63690` (PR #22): named file, pg_dumpall trailer, prune by name | staging: future-mtime decoy pruned, truncated dump detected, db down → nothing pruned |
+| 5 restore log created with default umask | B15 follow-up: umask 077, BACKUP_DIR 700 | log 600, dir 700 |
+| 6 edge `location /` drops the forwarding headers (pre-existing) | **open as B18**: changing Host for the frontend can affect Next.js origin checks; needs a staging run first | — |
+
+Cosmetic, not changed: installed unit comment shows the substituted path; edge `log_format` has no Host.
+
+| # | Time (Z) | Write | Undo |
+|---|---|---|---|
+| PW37 | 21:50 | Live tree → `e365ed46` (B15 follow-up, C6, B17; scripts only, no container restart; edge file unchanged, same inode) | `git checkout fix/b16-edge-host` |
+| PW38 | 21:52:06 | `backup-nightly.sh` on the C6 code: `20261206T215206Z` on both disks; all 4 dumps carry the completion trailer; smoke PASS afterwards | delete files |

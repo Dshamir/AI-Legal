@@ -120,7 +120,7 @@ newest 7 kept in each. Re-run the installer after the checkout moves.
 ```bash
 ./ailegal.sh up db auth        # once: GoTrue builds its full auth schema
 ./ailegal.sh down && ./ailegal.sh up db
-./ailegal.sh db:restore backups/mike-v2-<stamp>.sql.gz   # supabase_admin, FK checks deferred
+./ailegal.sh db:restore backups/mike-v2-<stamp>.sql.gz   # supabase_admin, FK checks deferred, role passwords kept
 ./ailegal.sh up && ./ailegal.sh smoke
 ```
 
@@ -151,6 +151,8 @@ upstream's published images lack the fork's dependency pins and are never pulled
   `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY` in `.env` or a per-user key in Settings.
 - **Presigned uploads on a non-default port** failed before B16 (the edge forwarded `Host` without
   the port); fixed, staging uploads now pass.
+- **Edge `/` route** sends `Host: frontend:3000` and no forwarding headers to the frontend
+  (B18, open): IP-keyed limits may see one client. Fix after a staging run.
 - **No outbound SMTP.** Mailpit catches auth mail inside the network; nobody receives it by email.
 - **Internal credentials** are per deployment and per role (see above); the upstream defaults are gone.
 - **pgAdmin / GlitchTip paths** (`/pgadmin`, `/glitchtip`, `/rest`) from v1 no longer exist and
