@@ -78,6 +78,7 @@ cmd_smoke() {
   code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -I "$EDGE/mike/" || true)"; case "$code" in 200|400|403|404) pass "storage route via edge $code" ;; *) fail "storage route via edge $code"; rc=1 ;; esac
   body="$(curl -s --max-time 15 -X POST "$EDGE/api/auth/login" -H 'Content-Type: application/json' -H "Origin: ${FRONTEND_URL}" -d '{"email":"smoke@invalid.local","password":"not-a-real-password"}' -o /dev/null -w '%{http_code}' || true)"
   case "$body" in 400|401|422) pass "auth login route answers $body for bad credentials" ;; *) fail "auth login route $body"; rc=1 ;; esac
+  smoke_ratelimit_keys || rc=1
   if [ -n "${MIKE_SMOKE_EMAIL:-}" ] && [ -n "${MIKE_SMOKE_PASSWORD:-}" ]; then
     local jar; jar="$(mktemp)"
     # body on stdin from the printf builtin: the password never appears in a process's arguments (B17)
@@ -94,6 +95,35 @@ cmd_smoke() {
     say "set MIKE_SMOKE_EMAIL + MIKE_SMOKE_PASSWORD to add a real login to the smoke"
   fi
   [ $rc -eq 0 ] && say "smoke PASS" || say "smoke FAIL"
+  return $rc
+}
+
+# Rate limits must key on the client, not on the edge (B18, roaster r7). Cloudflare appends the client
+# address to X-Forwarded-For; the edge passes it through untouched and the backend keys on its last
+# entry. Two random documentation-range addresses (RFC 5737) are each hit twice: each must count down
+# by exactly one, and the second must start fresher than the first ended. A shared bucket fails that
+# even with other traffic in between; only a window reset between probes could hide it. Checked on
+# /api/projects (via the frontend) and /health (edge straight to the backend).
+ratelimit_remaining() {  # <path> <x-forwarded-for>
+  curl -s -o /dev/null -D - --max-time 10 "$EDGE$1" -H "X-Forwarded-For: $2" \
+    | tr -d '\r' | awk -F': ' 'tolower($1) == "ratelimit-remaining" { print $2 }'
+}
+smoke_ratelimit_keys() {
+  local -; set +e +o pipefail  # report, never abort, even when called outside `|| rc=1`
+  local path a b ra1 ra2 rb1 rb2 v rc=0
+  for path in /api/projects /health; do
+    a="192.0.2.$((RANDOM % 250 + 1))"; b="198.51.100.$((RANDOM % 250 + 1))"
+    ra1="$(ratelimit_remaining "$path" "$a")"; ra2="$(ratelimit_remaining "$path" "$a")"
+    rb1="$(ratelimit_remaining "$path" "$b")"; rb2="$(ratelimit_remaining "$path" "$b")"
+    for v in "$ra1" "$ra2" "$rb1" "$rb2"; do
+      case "$v" in ''|*[!0-9]*) fail "$path rate-limit headers missing or odd ('$ra1' '$ra2' '$rb1' '$rb2')"; rc=1; continue 2 ;; esac
+    done
+    if [ "$ra2" -eq $((ra1 - 1)) ] && [ "$rb2" -eq $((rb1 - 1)) ] && [ "$rb1" -gt "$ra2" ]; then
+      pass "$path rate limits keyed per client ($a $ra1->$ra2, $b $rb1->$rb2)"
+    else
+      fail "$path rate limits look shared ($a $ra1->$ra2, $b $rb1->$rb2)"; rc=1
+    fi
+  done
   return $rc
 }
 
