@@ -17,6 +17,7 @@ Base unchanged (upstream v2.0.0). Fork-only hardening after the cutover (PRs #5â
 - One Postgres password per role (`PG_PASSWORD`, `PG_AUTH_PASSWORD`, `PG_AUTHENTICATOR_PASSWORD`); PostgREST's login role no longer shares the superuser secret (B12).
 - Internal credentials move to `.env.internal`, interpolated by compose but never loaded into the app containers (B13).
 - Smoke upload cleanup runs on every exit path and removes the upload session (C2).
+- `ailegal.sh` is shellcheck-clean (C3, PR #14): no behaviour change.
 
 ### What's next
 - U6: catch up to upstream main (734 commits past v2.0.0 at 2026-12-04; carries the cross-spawn
