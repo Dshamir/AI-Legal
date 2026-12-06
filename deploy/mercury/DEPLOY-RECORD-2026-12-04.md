@@ -102,3 +102,11 @@ No production, cloud or data write. Live re-measured: public `/health` `/healthz
 - F5 delivered: session scratchpad cleared (16 files; the 3 rendered compose configs and the login output were shredded because they carried resolved secrets). Nothing in git or on the stack changed.
 - Gate cured: shellcheck 0.11.0 now runs (from the session venv). `ailegal.sh`: 2 cosmetic warnings (SC2155 line 162, SC2034 line 174) → C3; `deploy/mercury/db-roles.sh` and `deploy/mercury/mint-env.sh`: clean.
 - Code collision resolved: the old F5 (`.env.internal.old` leftover, none exists) is now F6.
+
+## ALL REC round 4 — 2026-12-06 13:22–13:40Z (C3)
+
+- C3 delivered: `ailegal.sh` shellcheck-clean, commit `bb6416a2`, PR #14 (`fix/c3-shellcheck` → `fix/c2-smoke-cleanup`); PR #13 rebased on top and retargeted. Merge order is now #1 … #12, #14, #13. The live wrapper on disk is the C3 version (one file, 5+/4−, no behaviour change); containers and images untouched.
+- Gates: `bash -n` ok · shellcheck 0.11.0 `-S warning` 0 findings on three scripts (was 4) · smoke 13/13 twice via the public hostname · `db:backup` run to exercise the changed line.
+- PW19: `backups/mike-v2-20261206T132316Z.sql.gz` (444 KB) written by that `db:backup`. Undo: delete the file.
+- Roaster round 4: see below.
+- Roaster round 4 (independent, read-only): 9 claims HELD, 0 refuted — diffstat, shellcheck before/after (2 warnings → 0 at `-S warning`; the SC2086 note also cleared), `bash -n`, no reads of `$i`/`$_` anywhere, directive scoped to one line, live wrapper byte-identical to `bb6416a2`, public `/healthz` 200. Risks: R1 `db:backup` now aborts if `date` fails instead of writing `mike-v2-.sql.gz` (failure-path only, the safer behaviour; noted here and in PR #14); R2 the smoke_upload tidy-ups cleared an info-level finding beyond the warning scope (harmless); R3 pre-existing info-level SC2015 ×9 and SC1091 ×2 remain (out of scope, no info gate adopted).
