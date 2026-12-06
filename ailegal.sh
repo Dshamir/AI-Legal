@@ -85,7 +85,7 @@ cmd_smoke() {
 # URL (which goes through the edge's /mike/ route when R2_PUBLIC_ENDPOINT_URL is the edge), seal
 # it, wait for processing, then delete the resulting document. Needs an authenticated cookie jar.
 smoke_upload() {
-  local jar="$1" pdf sid fid url ctype code body status doc i
+  local jar="$1" pdf sid fid url ctype code body status doc
   pdf="$(mktemp --suffix=.pdf)"
   printf '%%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%%%EOF\n' > "$pdf"
   local size; size="$(stat -c%s "$pdf")"
@@ -103,11 +103,12 @@ smoke_upload() {
   code="$(curl -s -b "$jar" --max-time 30 -X POST "$EDGE/api/upload-sessions/$sid/files/$fid/complete" -H 'Content-Type: application/json' -H "Origin: ${FRONTEND_URL}" -d '{}' -o /dev/null -w '%{http_code}' || true)"
   case "$code" in 200|202) pass "seal $code" ;; *) fail "seal $code"; return 1 ;; esac
   status=""; doc=""
-  for i in $(seq 1 30); do
+  for _ in $(seq 1 30); do
     body="$(curl -s -b "$jar" --max-time 20 "$EDGE/api/upload-sessions/$sid" -H "Origin: ${FRONTEND_URL}" || true)"
     status="$(printf '%s' "$body" | python3 -c 'import json,sys; d=json.load(sys.stdin); f=d["files"][0]; print(f.get("status","-") or "-", f.get("error_code") or "-", f.get("resource_id") or (f.get("result") or {}).get("document_id") or "-")' 2>/dev/null || true)"
     case "$status" in pending_upload*|uploaded*|verifying*|processing*|queued*|"") sleep 2 ;; *) break ;; esac
   done
+  # shellcheck disable=SC2086  # intentional split of "status error_code resource_id"
   set -- $status; status="${1:--}"; local err="${2:--}"; doc="${3:--}"; [ "$doc" = "-" ] && doc=""
   local outcome=0
   if [ "$err" != "-" ] || [ "$status" = "error" ] || [ "$status" = "failed" ]; then fail "upload processing: status=$status error=$err"; outcome=1
@@ -159,7 +160,7 @@ cmd_mail() {
 
 cmd_db_psql()   { "${COMPOSE[@]}" exec -T db psql -U postgres -d postgres ${1:+-c "$1"}; }
 cmd_db_backup() {
-  mkdir -p "$BACKUP_DIR"; local f="$BACKUP_DIR/mike-v2-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
+  mkdir -p "$BACKUP_DIR"; local f; f="$BACKUP_DIR/mike-v2-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
   "${COMPOSE[@]}" exec -T db pg_dumpall -U postgres | gzip > "$f" && say "backup $f ($(du -h "$f" | cut -f1))"
 }
 cmd_db_restore() { local f="${1:-}"; [ -r "$f" ] || die "db:restore <file.sql.gz>"; gunzip -c "$f" | "${COMPOSE[@]}" exec -T db psql -U postgres -d postgres; }
@@ -171,7 +172,7 @@ cmd_cutover() {
   "$ROOT/deploy/mercury/mint-env.sh" mode production
   set -a; . ./.env; set +a
   GIT_SHA="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || true)" "${COMPOSE[@]}" up -d --remove-orphans
-  say "waiting for edge"; for i in $(seq 1 30); do curl -sf -o /dev/null "http://127.0.0.1:${EDGE_PORT}/health" && break; sleep 2; done
+  say "waiting for edge"; for _ in $(seq 1 30); do curl -sf -o /dev/null "http://127.0.0.1:${EDGE_PORT}/health" && break; sleep 2; done
   EDGE="http://127.0.0.1:${EDGE_PORT}" cmd_smoke
 }
 
