@@ -160,8 +160,9 @@ cmd_mail() {
 
 cmd_db_psql()   { "${COMPOSE[@]}" exec -T db psql -U postgres -d postgres ${1:+-c "$1"}; }
 cmd_db_backup() {
-  mkdir -p "$BACKUP_DIR"; local f; f="$BACKUP_DIR/mike-v2-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
-  "${COMPOSE[@]}" exec -T db pg_dumpall -U postgres | gzip > "$f" && say "backup $f ($(du -h "$f" | cut -f1))"
+  mkdir -p "$BACKUP_DIR"; chmod 700 "$BACKUP_DIR"; local f; f="$BACKUP_DIR/mike-v2-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
+  # pg_dumpall carries role password hashes and every user row: owner-only (B14)
+  "${COMPOSE[@]}" exec -T db pg_dumpall -U postgres | (umask 077; gzip > "$f") && say "backup $f ($(du -h "$f" | cut -f1))"
 }
 cmd_db_restore() { local f="${1:-}"; [ -r "$f" ] || die "db:restore <file.sql.gz>"; gunzip -c "$f" | "${COMPOSE[@]}" exec -T db psql -U postgres -d postgres; }
 
