@@ -213,7 +213,27 @@ cmd_backup_install_timer() {
   systemctl --user enable --now ailegal-backup.timer >/dev/null
   pass "ailegal-backup.timer installed for $ROOT; next run: $(systemctl --user show ailegal-backup.timer -p NextElapseUSecRealtime --value)"
 }
-cmd_db_restore() { local f="${1:-}"; [ -r "$f" ] || die "db:restore <file.sql.gz>"; gunzip -c "$f" | "${COMPOSE[@]}" exec -T db psql -U postgres -d postgres; }
+# db:restore — load a db:backup dump into an EMPTY database (B15). Proven procedure (staging drill
+# 2026-12-06): on a fresh volume start `db` and `auth` once so GoTrue creates its full auth schema,
+# then `up db` alone and run this. It connects as supabase_admin (postgres is not a superuser in the
+# Supabase image) with session_replication_role=replica on every connection, because pg_dumpall
+# loads tables alphabetically (auth.identities before auth.users) and reconnects per database.
+# "already exists" errors are expected; anything else is printed. Refuses a database that already
+# has users unless MIKE_RESTORE_FORCE=1.
+cmd_db_restore() {
+  local f="${1:-}"; [ -r "$f" ] || die "db:restore <file.sql.gz>"
+  need_env; gzip -t "$f" || die "$f is not a valid gzip file"
+  local users; users="$("${COMPOSE[@]}" exec -T db psql -U supabase_admin -d postgres -Atc 'select count(*) from auth.users' 2>/dev/null || echo 0)"
+  [ "${users:-0}" = 0 ] || [ "${MIKE_RESTORE_FORCE:-}" = 1 ] || die "database already has $users user(s); restore targets an empty volume (MIKE_RESTORE_FORCE=1 to override)"
+  local log; log="$BACKUP_DIR/restore-$(date -u +%Y%m%dT%H%M%SZ).log"; mkdir -p "$BACKUP_DIR"
+  gunzip -c "$f" | "${COMPOSE[@]}" exec -T -e PGOPTIONS='-c session_replication_role=replica' db \
+    psql -U supabase_admin -d postgres > "$log" 2>&1 || true
+  chmod 600 "$log"
+  local other; other="$(grep -E '^ERROR' "$log" | grep -vE 'already exists|multiple primary keys|"schema_migrations_pkey"' || true)"
+  say "restore log $log: $(grep -c '^ERROR' "$log" || true) error line(s), expected kinds excluded below"
+  if [ -n "$other" ]; then printf '%s\n' "$other" | sort | uniq -c; fail "unexpected restore errors; compare row counts before trusting this restore"; return 1; fi
+  pass "restored $(basename "$f"): $("${COMPOSE[@]}" exec -T db psql -U supabase_admin -d postgres -Atc "select count(*)||' users, '||(select count(*) from public.schema_migrations)||' ledger rows' from auth.users")"
+}
 
 cmd_cutover() {
   need_env
