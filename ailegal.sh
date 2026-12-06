@@ -9,6 +9,7 @@
 #   ./ailegal.sh mode <staging|production>       # re-point ./.env, then `up` to apply
 #   ./ailegal.sh accounts:create <email>         # confirmed user; password from $MIKE_NEW_PW or generated
 #   ./ailegal.sh accounts:list
+#   ./ailegal.sh accounts:smoke                  # once: dedicated smoke login, kept in ./.env.internal (C4)
 #   ./ailegal.sh mail                            # last Mailpit messages (recovery links live here)
 #   ./ailegal.sh db:psql [sql] | db:backup | db:restore <file.sql.gz>
 #   ./ailegal.sh cutover                         # stop the legacy v1 edge on 8716, go production, up
@@ -54,8 +55,20 @@ cmd_health() {
   [ "$code" = "200" ] && pass "/health $code" || { fail "/health $code"; return 1; }
 }
 
+# The smoke login comes from the caller's environment or, failing that, from the two MIKE_SMOKE_*
+# lines in ./.env.internal written by accounts:smoke (C4). Nothing else is read from that file here.
+smoke_creds() {
+  local k v
+  for k in MIKE_SMOKE_EMAIL MIKE_SMOKE_PASSWORD; do
+    [ -n "${!k:-}" ] && continue
+    v="$(grep -E "^$k=" "$ROOT/.env.internal" 2>/dev/null | tail -1 | cut -d= -f2-)" || true
+    if [ -n "$v" ]; then printf -v "$k" '%s' "$v"; export "${k?}"; fi
+  done
+  return 0
+}
+
 cmd_smoke() {
-  need_env
+  need_env; smoke_creds
   local rc=0 code body
   say "smoke against $EDGE"
   code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$EDGE/health" || true)"; [ "$code" = 200 ] && pass "backend /health $code" || { fail "backend /health $code"; rc=1; }
@@ -149,6 +162,21 @@ cmd_accounts_create() {
   fi
 }
 
+# accounts:smoke — create the dedicated smoke account once. Its password is generated here, written
+# only to ./.env.internal (mode 600, never committed) and never printed. The account owns nothing but
+# what each smoke run uploads and deletes again.
+cmd_accounts_smoke() {
+  need_env
+  grep -qE '^MIKE_SMOKE_EMAIL=' "$ROOT/.env.internal" && die "smoke account already recorded in .env.internal"
+  local email="${MIKE_SMOKE_ACCOUNT:-smoke-mercury@ailegal.nexless.cloud}"
+  local pw; pw="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)"
+  MIKE_NEW_PW="$pw" cmd_accounts_create "$email" >/dev/null || die "could not create $email"
+  { echo "# smoke login (C4): dedicated account, used only by ./ailegal.sh smoke"
+    echo "MIKE_SMOKE_EMAIL=$email"; echo "MIKE_SMOKE_PASSWORD=$pw"; } >> "$ROOT/.env.internal"
+  chmod 600 "$ROOT/.env.internal"
+  pass "smoke account $email created; credentials recorded in .env.internal"
+}
+
 cmd_accounts_list() {
   need_env
   "${COMPOSE[@]}" exec -T db psql -U postgres -d postgres -Atc "select email, email_confirmed_at::timestamp(0), last_sign_in_at::timestamp(0) from auth.users order by created_at;"
@@ -182,7 +210,7 @@ cmd_cutover() {
   EDGE="http://127.0.0.1:${EDGE_PORT}" cmd_smoke
 }
 
-cmd_help() { sed -n '2,16p' "$0"; }
+cmd_help() { sed -n '2,17p' "$0"; }
 
 case "${1:-help}" in
   up) shift; cmd_up "$@" ;;            down) shift; cmd_down "$@" ;;
@@ -191,7 +219,7 @@ case "${1:-help}" in
   health) cmd_health ;;                smoke) cmd_smoke ;;
   env:init) shift; cmd_env_init "$@" ;; mode) shift; cmd_mode "$@" ;;
   accounts:create) shift; cmd_accounts_create "$@" ;;
-  accounts:list) cmd_accounts_list ;;  mail) cmd_mail ;;
+  accounts:list) cmd_accounts_list ;;  accounts:smoke) cmd_accounts_smoke ;;  mail) cmd_mail ;;
   db:psql) shift; cmd_db_psql "${1:-}" ;; db:backup) cmd_db_backup ;; db:restore) shift; cmd_db_restore "$@" ;;
   cutover) cmd_cutover ;;
   help|-h|--help) cmd_help ;;
