@@ -1,6 +1,6 @@
 # Mike v2 on MERCURY — runbook
 
-Mike (`open-legal-products/mike` v2.0.0 base) served at **https://ailegal.nexless.cloud** through
+Mike (`open-legal-products/mike` v2.1.0 base since 2026-12-06) served at **https://ailegal.nexless.cloud** through
 the Cloudflare tunnel `mercury`, origin `127.0.0.1:8716`. Compose project `ailegalv2`.
 
 ## Layout
@@ -100,12 +100,48 @@ owner-only files into an owner-only `backups/`, because `pg_dumpall` carries rol
 
 ```bash
 ./ailegal.sh health | ps | logs backend
-./ailegal.sh db:backup                 # pg_dumpall → backups/mike-v2-<stamp>.sql.gz
+./ailegal.sh smoke                     # 13 checks; logs in as the dedicated smoke account (C4)
+./ailegal.sh db:backup                 # pg_dumpall → backups/mike-v2-<stamp>.sql.gz (600, atomic)
 ./ailegal.sh accounts:list
 ./ailegal.sh mode staging && ./ailegal.sh up    # fall back to the loopback topology
 ```
 
-Upgrading to a newer upstream tag: merge the tag into `main`, `./ailegal.sh build`, `./ailegal.sh up`.
+**Smoke account (C4).** `./ailegal.sh accounts:smoke` once creates `smoke-mercury@ailegal.nexless.cloud`
+and records its generated password only in `.env.internal`. `smoke` uses it unless `MIKE_SMOKE_*`
+are exported.
+
+**Nightly backup (C5).** `./ailegal.sh backup:install-timer` installs the `ailegal-backup` systemd
+user timer (03:30 local): `db:backup`, a copy to `~/backups/ailegal-v2` (other NVMe on MERCURY),
+newest 7 kept in each. Re-run the installer after the checkout moves.
+`journalctl --user -u ailegal-backup` shows each run.
+
+**Restore (B15)** — onto an empty volume only:
+
+```bash
+./ailegal.sh up db auth        # once: GoTrue builds its full auth schema
+./ailegal.sh down && ./ailegal.sh up db
+./ailegal.sh db:restore backups/mike-v2-<stamp>.sql.gz   # supabase_admin, FK checks deferred
+./ailegal.sh up && ./ailegal.sh smoke
+```
+
+Drilled 2026-12-06 on a staging project: users, identities, sessions, profiles, migration ledger,
+uploads and workflows all equal to production. The old `psql -U postgres` restore lost every auth user.
+
+**Upgrading to a newer upstream tag (U6, done for v2.1.0).** Merge the tag on a branch; keep the
+fork pins in the manifests and regenerate the lockfiles from the tag's; `./ailegal.sh build`. Rehearse
+on a staging project before production:
+
+```bash
+cp .env .env.internal <scratch worktree>/ && cd <scratch worktree>
+export MIKE_PROJECT=ailegalv2stg && ./ailegal.sh mode staging   # 127.0.0.1:8721, own volumes
+# restore the latest dump as above, then:
+./ailegal.sh up && ./ailegal.sh smoke && ./ailegal.sh down -v   # down -v touches only ailegalv2stg
+```
+
+Then in production: `deploy/mercury/backup-nightly.sh`, move the live tree, `./ailegal.sh up`, recreate
+`edge` if `edge.conf` changed (a single-file bind mount keeps the old inode), `./ailegal.sh smoke`.
+Images are fork-local (`mike-backend:mercury`, `mike-frontend:mercury`, `pull_policy: never`):
+upstream's published images lack the fork's dependency pins and are never pulled.
 `db-init` applies pending files from `backend/migrations/` and records them in
 `public.schema_migrations`.
 
@@ -113,6 +149,8 @@ Upgrading to a newer upstream tag: merge the tag into `main`, `./ailegal.sh buil
 
 - **No model-provider key** is set in `.env` (the v1 stack had none either). Chat answers need
   `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY` in `.env` or a per-user key in Settings.
+- **Presigned uploads on a non-default port** failed before B16 (the edge forwarded `Host` without
+  the port); fixed, staging uploads now pass.
 - **No outbound SMTP.** Mailpit catches auth mail inside the network; nobody receives it by email.
 - **Internal credentials** are per deployment and per role (see above); the upstream defaults are gone.
 - **pgAdmin / GlitchTip paths** (`/pgadmin`, `/glitchtip`, `/rest`) from v1 no longer exist and

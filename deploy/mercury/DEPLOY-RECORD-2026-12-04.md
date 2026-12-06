@@ -94,6 +94,8 @@ Database after init: 77 public tables, 166 rows in `schema_migrations`, 2 users,
 | 2026-12-05 01:54Z | + B4 cross-spawn, B7 rotated creds, B8 /healthz, C1 upload smoke | `4731ff8b` (images `923dc253`) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
 | 2026-12-05 02:10Z | + frontend DOMPurify 3.5.1 / ws 8.23.1 (B4 follow-up), db-roles quoting | `6d4a49cd` (frontend image `a89e48ce`) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
 | 2026-12-05 03:22Z | + per-role Postgres passwords (B12), `.env.internal` split (B13), smoke cleanup (C2) + roaster cures | `ed13d4c2` (images unchanged) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
+| 2026-12-06 21:05Z | + 20-char storage key, re-keyed live (B14); word-addin audit cure (B11); shellcheck-clean wrapper (C3) | `c93bbe77` (images unchanged) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
+| 2026-12-06 21:34Z | **upstream v2.1.0** (U6) + smoke account (C4), nightly backup (C5), working restore (B15), edge Host port (B16) | `d04f7fba` (images `mike-backend:mercury` / `mike-frontend:mercury`) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
 
 ## ALL REC round 3 — 2026-12-06 02:32–02:40Z
 
@@ -155,3 +157,32 @@ Seven risks, six cured the same round:
 5. `rotate-storage` rewrote in place via /tmp → same-dir mktemp, trap, atomic rename (`c93bbe77`), re-tested on a copy.
 6. Allowlist reason copied from other advisories → rewritten for GHSA-9239, REMOVE WHEN tar ≥ 8.0.0 (`d92c1b0f`).
 7. One backup on the same disk → copy on the other NVMe (PW28).
+
+## Answers round 6 — 2026-12-06 21:18–21:45Z (U6: upstream v2.1.0 live)
+
+Answers: `A3 in-env` · `B5 GO <relay host>` · `U6 GO v2.1.0` · `C4 GO` · `C5 GO` · `E2 KEEP` · `F2 GO` · `F3 HOLD`.
+
+| Code | Outcome |
+|---|---|
+| A3 | BLOCKED — `.env` key line still empty, file unmodified since 2026-12-04; nothing changed |
+| B5 | NOT FIRED — placeholder `<relay host>` |
+| F2 | WAITING — 0 of 21 PRs merged |
+| C4 | DELIVERED — PR #17; smoke now unattended |
+| C5 | DELIVERED — PR #18; timer live |
+| U6 | DELIVERED — PR #19; production on v2.1.0 at 21:34Z |
+| B15 | FOUND + DELIVERED — PR #20; restore drill showed the old `db:restore` lost every auth user |
+| B16 | FOUND + DELIVERED — PR #21; staging uploads 403 from a Host header without port |
+
+Production writes (each with undo):
+
+| # | Time (Z) | Write | Undo |
+|---|---|---|---|
+| PW30 | 21:21:25 | Smoke account `smoke-mercury@ailegal.nexless.cloud` created (admin API, confirmed); 2 lines appended to `.env.internal` (600). A first attempt aborted silently on a pipefail SIGPIPE before writing anything; fixed in PR #17 | delete the user via the admin API, remove the 2 lines |
+| PW31 | 21:21:35 | `ailegal-backup.timer` + `.service` installed in `~/.config/systemd/user`, enabled (linger already on); test run wrote `20261206T212136Z` to both disks | `systemctl --user disable --now ailegal-backup.timer`, remove the units |
+| PW32 | 21:22 | Rollback tags `mike-backend:rollback-2.0.0-mercury`, `mike-frontend:rollback-2.0.0-mercury` on the running v2.0.0 images | `docker rmi` the tags |
+| PW33 | 21:23–21:27 | Images `mike-backend:mercury` (1.43 GB), `mike-frontend:mercury` (2.64 GB) built from the v2.1.0 merge | `docker rmi` |
+| PW34 | 21:27–21:33 | Staging project `ailegalv2stg` (127.0.0.1:8721, own volumes): five restore attempts, v2.1.0 up, smoke; then `down -v` (only `ailegalv2stg_*` removed; production's 3 volumes untouched). Copies of `.env` / `.env.internal` used by staging shredded | — |
+| PW35 | 21:33:53 | Pre-cutover `backup-nightly.sh`: `20261206T213353Z` on both disks | delete files |
+| PW36 | 21:33:58–21:34:07 | **Cutover**: live tree → `d04f7fba`; backend, frontend, db-init, workflow-sync recreated on v2.1.0 images; db-init applied `20261029_01_chat_overview_candidates` (ledger 166 → 167); edge force-recreated to load B16. 9 s. Smoke 13/13 unattended; public `/health` `/healthz` `/login` `/settings` 200, `/pgadmin` 404; 0 error lines in backend/frontend logs | `git checkout fix/c5-nightly-backup && ./ailegal.sh up` (v2.0.0 compose names `mike-backend:local` / `ailegalv2-frontend`, both still present), recreate edge; the migration only replaces a function with the same signature |
+
+Restore drill (B15), all on staging: `psql -U postgres` → 504 errors, 0 users; as `supabase_admin` → 0 users (GoTrue columns missing on a fresh volume); after `up db auth` → users back, identities/sessions/tokens 0 (FK order); `SET` in-stream → lost on `\connect`; `PGOPTIONS=-c session_replication_role=replica` → full parity. The new `db:restore` encodes the last procedure.
