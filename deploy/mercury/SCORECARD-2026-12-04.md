@@ -1,7 +1,7 @@
 # Scorecard — Mike v2 adoption and cutover · session MERCURY-Mike-AI-Leagl-DEC03 · 2026-12-04/05
 
 Markdown twin of the Word evidence report (`.private-notes/SCORECARD-2026-12-04.docx`, not in git).
-Values marked **M** were re-measured at 2026-12-06 23:27Z (rev 8, seven answer rounds, six roaster rounds); values marked **R** come from records (logs, git, CI).
+Values marked **M** were re-measured at 2026-12-06 23:41Z (rev 9, eight answer rounds, seven roaster rounds); values marked **R** come from records (logs, git, CI).
 
 ## Evidence boundary
 
@@ -39,7 +39,7 @@ facts (users, migrations, tables) are proven by `psql` output inside the stack, 
 | B16 | Edge forwards port for presigned uploads | DELIVERED | PR #21 · staging PUT 403 → 200 **M** |
 | C6 | Nightly verifies the exact file | DELIVERED | PR #22 · trailer check, name-ordered prune, 4 drills **M** |
 | B17 | Secrets out of process arguments | DELIVERED | PR #23 · ps sniffer 0 hits (control 5) **M** |
-| B18 | Edge `location /` forwarding headers | DELIVERED (premise refuted) | PR #24 · per-client buckets measured on prod · guard comment + smoke check, proven both ways **M** |
+| B18 | Edge forwarding headers | DELIVERED | PR #24 · `/` premise refuted; roaster r7 found `/health`+`/healthz` sharing one bucket → edge now passes XFF through everywhere · smoke checks both limiters, proven on old vs new conf **M** |
 | A3 | model-provider key | DELIVERED | Anthropic key len 106 in backend · real chat via edge answered `pong`, chat deleted **M** |
 | C3 | shellcheck-clean wrapper | DELIVERED | PR #14 · `bb6416a2` · 0 warnings across 3 scripts · smoke 13/13 ×2 · db:backup exercised **M** |
 | F5 | session scratchpad cleanup | DELIVERED | 16 files removed on 2026-12-06 02:33Z, 4 shredded (rendered compose configs, login output) **M** |
@@ -59,11 +59,11 @@ facts (users, migrations, tables) are proven by `psql` output inside the stack, 
 | Lint/typecheck | own files only + word-addin | PASS | `bash -n`, `nginx -t`, `compose config`, shellcheck 0.11.0 **M** | yes | 0 errors · shellcheck -S warning: 0 findings across ailegal.sh, db-roles.sh, mint-env.sh (was 4, all ailegal.sh) | upstream code untouched | — | — |
 | Test (upstream CI) | PR #1–#9 | PARTIAL | GitHub Actions **R** | yes | #5 before follow-up: pass 13 · fail 2 (audit frontend, word-addin) · pending 7; re-run after `a89e48ce` pending at write time | frontend audit cured locally (exit 0); word-addin stays red (B11, dev-only, not deployed) | advisory feed is live — the gate is a moving target | B11; U6 catch-up |
 | Review | roaster (independent agent) ×5 | PASS | live probes **M** | yes | r1 10 held · r2 9 held + 1 refute cured · r3 14 held · r4 9 held · r5 13 held, 7 risks → 6 cured, 1 merge-order note · r6 10 held + 2 part-refutes cured, 6 risks → 5 cured, 1 open (B18) | 0 open refutes | — | — |
-| Smoke | staging 8721 → prod 8716 → public | PASS | curl **M** | yes | 14/14 (incl. upload round-trip and per-client rate limits) + real chat turn | real cookie login + presigned PUT via public edge | — | — |
+| Smoke | staging 8721 → prod 8716 → public | PASS | curl **M** | yes | 15/15 (incl. upload round-trip and per-client rate limits on /api and /health) + real chat turn | real cookie login + presigned PUT via public edge | — | — |
 | Live gates | /health, /healthz, edge health, 13 containers | PASS | docker **M** | yes | 10 up, 3 one-shots exit 0 | 4-min outage 01:50–01:54Z during B7 (recorded) | order-of-operations | README rotation section |
 | Docs | runbook, deploy record, changelog, CLAUDE.md, memory | PASS | files **M** | yes | 5 files | — | — | — |
 | Durable state | memory, OUTSTANDING, RESUME-POINTER | PASS | files **M** | yes | 3 files | — | — | — |
-| Data writes | PW1–PW44 | PASS | deploy record **R** | yes | 44 writes, undo named for each (3 deletions have none by design) | incl. two credential rotations, alert dismissals, prune | — | — |
+| Data writes | PW1–PW46 | PASS | deploy record **R** | yes | 46 writes, undo named for each (3 deletions have none by design) | incl. two credential rotations, alert dismissals, prune | — | — |
 
 ## Counts (never percentages)
 

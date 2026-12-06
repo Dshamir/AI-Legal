@@ -233,5 +233,21 @@ Answer: `A3 in-env | B18 GO | F8 KEEP | E2 KEEP | B5 GO smtp.host:587 | F2 GO`
 | PW43 | 23:25:50 | Live tree → `e340958e` (record rebased onto B18); edge force-recreated so it loads the new `edge.conf` (comment only); smoke 14/14 | `git checkout f0a2361c`, recreate edge |
 | PW44 | 23:23, 23:26 | Two smoke runs: 2 upload round-trips; documents deleted (204); the upload session rows stay (C2) | none needed |
 
-Roaster r7: not run. The round changed only a comment and one smoke check. That check was verified adversarially by the simulated-append negative test.
+### Roaster r7 (independent, read-only) and cures: round 8, 23:30–23:41Z
+
+Claims 1–4 and 6 HELD: per-client buckets; the last X-Forwarded-For entry wins over prepended addresses; the append would merge every visitor (shown on a disposable edge); nothing reads Host; the edge is bound to loopback only. Claim 5 (the smoke check is sound) was PARTLY REFUTED: in the broken state, other traffic between probes could make it pass. The roaster also found an uncovered risk: `/health` and `/healthz` used the server-level `$proxy_add_x_forwarded_for`, so the Docker bridge gateway `10.200.33.1` keyed one shared bucket that anyone could spend.
+
+Cures (PR #24 follow-up `73bafee0`):
+- The edge now passes X-Forwarded-For through on every route.
+- The check hits each address twice, requires a decrement of exactly one, and requires the second address to start fresher than the first ended. It now covers `/api/projects` and `/health`, and is safe when called directly.
+- The comment wording is fixed.
+
+Rehearsal: two disposable edges on `ailegalv2_default`, removed afterwards. The old config failed `/health` (284→283, then 282→281, shared); the new config passed both routes, and local probes without the header still got `/healthz` 200.
+
+Open from r7, not cured: the check cannot see the public path (Cloudflare → cloudflared); GoTrue has no `GOTRUE_RATE_LIMIT_HEADER` (B19).
+
+| # | Time (Z) | Write | Undo |
+|---|---|---|---|
+| PW45 | 23:36 | Two disposable nginx containers (`b18-new`, `b18-old`) on `ailegalv2_default`, 127.0.0.1:18702/18703; 8 probes each; removed | none needed |
+| PW46 | 23:40:26 | Live tree → `b3595a5c`; edge force-recreated with pass-through X-Forwarded-For; smoke 15/15; public `/health` keys on the caller | `git checkout 9780fd9a`, recreate edge |
 

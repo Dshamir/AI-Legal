@@ -17,7 +17,7 @@ Base: **upstream v2.1.0** (43 commits over v2.0.0: chat-list performance migrati
 - Passwords and the service key no longer appear in process arguments (B17, PR #23).
 - `db:restore` refuses when it cannot count users, fails on connection errors, and keeps the target's role passwords (B15 follow-up).
 - Chat answers: the Anthropic key is set in `.env` and the backend loaded it at 23:22Z. A real chat through the public edge answered (A3).
-- The edge's `/` route is documented and guarded rather than changed. Rate limits already key on each client; `smoke` now fails if they stop doing so (B18, PR #24).
+- The edge passes Cloudflare's X-Forwarded-For through on every route instead of appending to it, so rate limits key on each client, including `/health` and `/healthz`, which shared one bucket before. `smoke` checks both limiters (B18 + roaster r7, PR #24).
 
 ### What's next
 - B5: an outbound mail relay (needs a real host).
