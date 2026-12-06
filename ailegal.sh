@@ -98,30 +98,38 @@ cmd_smoke() {
   return $rc
 }
 
-# Upload round-trip (C1): create an upload session for a synthetic PDF, PUT it to the presigned
-# URL (which goes through the edge's /mike/ route when R2_PUBLIC_ENDPOINT_URL is the edge), seal
-# it, wait for processing, then delete the resulting document. Needs an authenticated cookie jar.
-# Rate limits must key on the client, not on the edge (B18). Cloudflare appends the client address
-# to X-Forwarded-For; the edge's `/` route passes it through and the backend keys on its last entry.
-# Two random documentation-range addresses (RFC 5737) must land in separate buckets: if the edge ever
-# appended its own peer address, both would share one and the second count would follow the first.
-ratelimit_remaining() {
-  curl -s -o /dev/null -D - --max-time 10 "$EDGE/api/projects" -H "X-Forwarded-For: $1" \
+# Rate limits must key on the client, not on the edge (B18, roaster r7). Cloudflare appends the client
+# address to X-Forwarded-For; the edge passes it through untouched and the backend keys on its last
+# entry. Two random documentation-range addresses (RFC 5737) are each hit twice: each must count down
+# by exactly one, and the second must start fresher than the first ended. A shared bucket fails that
+# even with other traffic in between; only a window reset between probes could hide it. Checked on
+# /api/projects (via the frontend) and /health (edge straight to the backend).
+ratelimit_remaining() {  # <path> <x-forwarded-for>
+  curl -s -o /dev/null -D - --max-time 10 "$EDGE$1" -H "X-Forwarded-For: $2" \
     | tr -d '\r' | awk -F': ' 'tolower($1) == "ratelimit-remaining" { print $2 }'
 }
 smoke_ratelimit_keys() {
-  local a b ra1 ra2 rb
-  a="192.0.2.$((RANDOM % 250 + 1))"; b="198.51.100.$((RANDOM % 250 + 1))"
-  ra1="$(ratelimit_remaining "$a")"; ra2="$(ratelimit_remaining "$a")"; rb="$(ratelimit_remaining "$b")"
-  local v; for v in "$ra1" "$ra2" "$rb"; do
-    case "$v" in ''|*[!0-9]*) fail "rate-limit headers missing or odd ('$ra1' '$ra2' '$rb')"; return 1 ;; esac
+  local -; set +e +o pipefail  # report, never abort, even when called outside `|| rc=1`
+  local path a b ra1 ra2 rb1 rb2 v rc=0
+  for path in /api/projects /health; do
+    a="192.0.2.$((RANDOM % 250 + 1))"; b="198.51.100.$((RANDOM % 250 + 1))"
+    ra1="$(ratelimit_remaining "$path" "$a")"; ra2="$(ratelimit_remaining "$path" "$a")"
+    rb1="$(ratelimit_remaining "$path" "$b")"; rb2="$(ratelimit_remaining "$path" "$b")"
+    for v in "$ra1" "$ra2" "$rb1" "$rb2"; do
+      case "$v" in ''|*[!0-9]*) fail "$path rate-limit headers missing or odd ('$ra1' '$ra2' '$rb1' '$rb2')"; rc=1; continue 2 ;; esac
+    done
+    if [ "$ra2" -eq $((ra1 - 1)) ] && [ "$rb2" -eq $((rb1 - 1)) ] && [ "$rb1" -gt "$ra2" ]; then
+      pass "$path rate limits keyed per client ($a $ra1->$ra2, $b $rb1->$rb2)"
+    else
+      fail "$path rate limits look shared ($a $ra1->$ra2, $b $rb1->$rb2)"; rc=1
+    fi
   done
-  if [ "$ra2" -eq $((ra1 - 1)) ] && [ "$rb" -ne $((ra2 - 1)) ]; then
-    pass "rate limits keyed per client ($a $ra1->$ra2, $b $rb)"; return 0
-  fi
-  fail "rate limits look shared across clients ($a $ra1->$ra2, $b $rb)"; return 1
+  return $rc
 }
 
+# Upload round-trip (C1): create an upload session for a synthetic PDF, PUT it to the presigned
+# URL (which goes through the edge's /mike/ route when R2_PUBLIC_ENDPOINT_URL is the edge), seal
+# it, wait for processing, then delete the resulting document. Needs an authenticated cookie jar.
 smoke_upload() {
   local jar="$1" pdf sid fid url ctype code body status doc
   pdf="$(mktemp --suffix=.pdf)"
