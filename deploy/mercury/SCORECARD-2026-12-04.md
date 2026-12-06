@@ -1,7 +1,7 @@
 # Scorecard — Mike v2 adoption and cutover · session MERCURY-Mike-AI-Leagl-DEC03 · 2026-12-04/05
 
 Markdown twin of the Word evidence report (`.private-notes/SCORECARD-2026-12-04.docx`, not in git).
-Values marked **M** were re-measured at 2026-12-06 23:41Z (rev 9, eight answer rounds, seven roaster rounds); values marked **R** come from records (logs, git, CI).
+Values marked **M** were re-measured at 2026-12-06 23:52Z (rev 10, nine answer rounds, seven roaster rounds); values marked **R** come from records (logs, git, CI).
 
 ## Evidence boundary
 
@@ -40,6 +40,7 @@ facts (users, migrations, tables) are proven by `psql` output inside the stack, 
 | C6 | Nightly verifies the exact file | DELIVERED | PR #22 · trailer check, name-ordered prune, 4 drills **M** |
 | B17 | Secrets out of process arguments | DELIVERED | PR #23 · ps sniffer 0 hits (control 5) **M** |
 | B18 | Edge forwarding headers | DELIVERED | PR #24 · `/` premise refuted; roaster r7 found `/health`+`/healthz` sharing one bucket → edge now passes XFF through everywhere · smoke checks both limiters, proven on old vs new conf **M** |
+| G1 | Google Drive connector | PARTIAL | OAuth client set from the Admiral's JSON · status `configured: true` · OAuth start 200 with the right client and redirect · Admiral sign-in and Picker API key pending **M** |
 | A3 | model-provider key | DELIVERED | Anthropic key len 106 in backend · real chat via edge answered `pong`, chat deleted **M** |
 | C3 | shellcheck-clean wrapper | DELIVERED | PR #14 · `bb6416a2` · 0 warnings across 3 scripts · smoke 13/13 ×2 · db:backup exercised **M** |
 | F5 | session scratchpad cleanup | DELIVERED | 16 files removed on 2026-12-06 02:33Z, 4 shredded (rendered compose configs, login output) **M** |
@@ -63,7 +64,7 @@ facts (users, migrations, tables) are proven by `psql` output inside the stack, 
 | Live gates | /health, /healthz, edge health, 13 containers | PASS | docker **M** | yes | 10 up, 3 one-shots exit 0 | 4-min outage 01:50–01:54Z during B7 (recorded) | order-of-operations | README rotation section |
 | Docs | runbook, deploy record, changelog, CLAUDE.md, memory | PASS | files **M** | yes | 5 files | — | — | — |
 | Durable state | memory, OUTSTANDING, RESUME-POINTER | PASS | files **M** | yes | 3 files | — | — | — |
-| Data writes | PW1–PW46 | PASS | deploy record **R** | yes | 46 writes, undo named for each (3 deletions have none by design) | incl. two credential rotations, alert dismissals, prune | — | — |
+| Data writes | PW1–PW50 | PASS | deploy record **R** | yes | 50 writes, undo named for each (3 deletions have none by design) | incl. two credential rotations, alert dismissals, prune | — | — |
 
 ## Counts (never percentages)
 

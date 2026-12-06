@@ -251,3 +251,23 @@ Open from r7, not cured: the check cannot see the public path (Cloudflare → cl
 | PW45 | 23:36 | Two disposable nginx containers (`b18-new`, `b18-old`) on `ailegalv2_default`, 127.0.0.1:18702/18703; 8 probes each; removed | none needed |
 | PW46 | 23:40:26 | Live tree → `b3595a5c`; edge force-recreated with pass-through X-Forwarded-For; smoke 15/15; public `/health` keys on the caller | `git checkout 9780fd9a`, recreate edge |
 
+## Round 9 — G1 Google Drive connector, 2026-12-06 23:44–23:52Z
+
+The Admiral handed over the OAuth client file `.private-notes/client_secret_438166678088-….json`, which is gitignored.
+
+Checked without printing the secret:
+- It is a `web` client in project `sif-drive-cartographer`, with exactly one redirect URI, `https://ailegal.nexless.cloud/api/user/integrations/google-drive/oauth/callback`, which matches `API_PUBLIC_URL`.
+- The secret is 35 characters, in Google's `GOCSPX-` format.
+- The file was mode 644 and is now 600.
+
+The scope Mike requests is `drive.file`, which Google treats as non-sensitive, so no app verification is needed.
+
+| # | Time (Z) | Write | Undo |
+|---|---|---|---|
+| PW47 | 23:41–23:47 | Four `GOOGLE_DRIVE_*` lines appeared in `.env` (consistent with the G1 hidden-prompt one-liner). `GOOGLE_DRIVE_PICKER_API_KEY` held the whole OAuth JSON (468 characters, client secret included). | — |
+| PW48 | 23:47:49 | Session: CLIENT_ID (72), CLIENT_SECRET (35) and PICKER_APP_ID (12, the project number) written from the JSON file; backend recreated | delete the lines, `up --no-deps backend` |
+| PW49 | 23:48:14 | Session: `GOOGLE_DRIVE_PICKER_API_KEY` blanked, because the Picker session sends the key to the browser; backend recreated. The wrong value was loaded for 25 s, and the edge shows 0 requests to any google-drive route from 23:40 on. | — |
+| PW50 | 23:49 | Connector probe as the smoke account: status `configured: true`; OAuth start 200 with an authorize URL carrying the right `client_id` and `redirect_uri`. An OAuth state record was created and expires on its own. | none needed |
+
+Smoke 15/15 after the restart. Still open: the Admiral completes the Google sign-in (the consent screen must list their account as a test user if the app is in Testing). The Picker API key (`AIza…`, 39 characters) is still missing, so "Add files from Google Drive" stays hidden.
+
