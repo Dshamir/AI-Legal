@@ -271,3 +271,15 @@ The scope Mike requests is `drive.file`, which Google treats as non-sensitive, s
 
 Smoke 15/15 after the restart. Still open: the Admiral completes the Google sign-in (the consent screen must list their account as a test user if the app is in Testing). The Picker API key (`AIza…`, 39 characters) is still missing, so "Add files from Google Drive" stays hidden.
 
+### Round 10 — G1 connected; Picker dropped; Google AI scoped (2026-12-06 23:55Z)
+
+The Admiral connected Google Drive through OAuth. Server-side check, with no token values read: `user_google_drive_tokens` has 1 row, for `dshamir@nexless.io`, created 23:49:11Z, holding a refresh token, scope `openid userinfo.email drive.file`.
+
+The Admiral does not want the Picker API key (G1-picker SKIP). Consequence of `drive.file` without the Picker: Mike sees only Drive files it creates, not files already in the Drive. `GOOGLE_DRIVE_PICKER_APP_ID` stays set and is harmless without the key.
+
+Google AI (G2): the Drive OAuth client grants only Drive scopes, so it cannot give Mike access to Gemini. Mike reaches Google models in one of two ways:
+- `GEMINI_API_KEY`, from AI Studio or the Generative Language API, as a global key or a per-user key in Settings;
+- Vertex AI, through `GOOGLE_VERTEX_CREDENTIALS_JSON` (a service-account key) plus `GOOGLE_VERTEX_LOCATION`.
+
+Either can come from project `sif-drive-cartographer`. `gcloud` is not installed on MERCURY, so the Admiral creates the credential.
+

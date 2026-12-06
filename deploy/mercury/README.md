@@ -147,7 +147,8 @@ upstream's published images lack the fork's dependency pins and are never pulled
 
 ## Known gaps
 
-- **Google Drive connector** (G1): the OAuth client lives in `.env` (`GOOGLE_DRIVE_OAUTH_CLIENT_ID/SECRET`, `GOOGLE_DRIVE_PICKER_APP_ID` = project number). `GOOGLE_DRIVE_PICKER_API_KEY` must be a browser API key (`AIza…`, 39 characters) restricted to the Picker API, because the Picker session sends it to the browser. Never put the OAuth JSON there.
+- **Google Drive connector** (G1): the OAuth client lives in `.env` (`GOOGLE_DRIVE_OAUTH_CLIENT_ID/SECRET`); users connect in Settings → Connectors. The scope is `drive.file` and the Picker is off (no `GOOGLE_DRIVE_PICKER_API_KEY`), so Mike sees only the Drive files it creates. If the Picker is ever enabled, that key must be a browser API key (`AIza…`), because it is sent to the browser. Never put the OAuth JSON there.
+- **Google AI** (G2): Gemini needs `GEMINI_API_KEY`, or Vertex AI needs `GOOGLE_VERTEX_CREDENTIALS_JSON` + `GOOGLE_VERTEX_LOCATION`. The Drive OAuth client does not grant model access.
 - **Only the Anthropic key** is set in `.env` (A3, 2026-12-06 23:22Z). Gemini and OpenAI models need
   `GEMINI_API_KEY` / `OPENAI_API_KEY` in `.env` or a per-user key in Settings. After editing `.env`, run
   `./ailegal.sh up --no-deps backend`, which recreates the backend with the new environment.

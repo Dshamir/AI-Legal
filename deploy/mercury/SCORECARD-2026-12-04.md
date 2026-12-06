@@ -1,7 +1,7 @@
 # Scorecard — Mike v2 adoption and cutover · session MERCURY-Mike-AI-Leagl-DEC03 · 2026-12-04/05
 
 Markdown twin of the Word evidence report (`.private-notes/SCORECARD-2026-12-04.docx`, not in git).
-Values marked **M** were re-measured at 2026-12-06 23:52Z (rev 10, nine answer rounds, seven roaster rounds); values marked **R** come from records (logs, git, CI).
+Values marked **M** were re-measured at 2026-12-06 23:56Z (rev 11, ten answer rounds, seven roaster rounds); values marked **R** come from records (logs, git, CI).
 
 ## Evidence boundary
 
@@ -40,7 +40,8 @@ facts (users, migrations, tables) are proven by `psql` output inside the stack, 
 | C6 | Nightly verifies the exact file | DELIVERED | PR #22 · trailer check, name-ordered prune, 4 drills **M** |
 | B17 | Secrets out of process arguments | DELIVERED | PR #23 · ps sniffer 0 hits (control 5) **M** |
 | B18 | Edge forwarding headers | DELIVERED | PR #24 · `/` premise refuted; roaster r7 found `/health`+`/healthz` sharing one bucket → edge now passes XFF through everywhere · smoke checks both limiters, proven on old vs new conf **M** |
-| G1 | Google Drive connector | PARTIAL | OAuth client set from the Admiral's JSON · status `configured: true` · OAuth start 200 with the right client and redirect · Admiral sign-in and Picker API key pending **M** |
+| G1 | Google Drive connector | DELIVERED | OAuth client from the Admiral's JSON · dshamir@nexless.io connected 23:49:11Z (refresh token held, scope drive.file) · Picker skipped by the Admiral, so Mike sees only the Drive files it creates **M** |
+| G2 | Google AI (Gemini) models | OPEN | needs `GEMINI_API_KEY` or Vertex service account; the Drive OAuth client cannot provide it |
 | A3 | model-provider key | DELIVERED | Anthropic key len 106 in backend · real chat via edge answered `pong`, chat deleted **M** |
 | C3 | shellcheck-clean wrapper | DELIVERED | PR #14 · `bb6416a2` · 0 warnings across 3 scripts · smoke 13/13 ×2 · db:backup exercised **M** |
 | F5 | session scratchpad cleanup | DELIVERED | 16 files removed on 2026-12-06 02:33Z, 4 shredded (rendered compose configs, login output) **M** |
@@ -70,7 +71,7 @@ facts (users, migrations, tables) are proven by `psql` output inside the stack, 
 
 | Delivered | Blocked on Admiral | Found, open | Evidence pending | Drafts unsent | Deferred |
 |---|---|---|---|---|---|
-| 30 (U2 U1 U5 U4 B4 B7 B8 B9 C1 B12 B13 C2 F4 F5 C3 B14 B11 E3 F6 F7 F1 U6 C4 C5 B15 B16 C6 B17 A3 B18) | 2 (A1 A2) | 1 (B5 SMTP) | 0 | 0 | 1 (U3) |
+| 31 (U2 U1 U5 U4 B4 B7 B8 B9 C1 B12 B13 C2 F4 F5 C3 B14 B11 E3 F6 F7 F1 U6 C4 C5 B15 B16 C6 B17 A3 B18 G1) | 3 (A1 A2 G2) | 2 (B5 SMTP, B19 GoTrue header) | 0 | 0 | 1 (U3) |
 
 ## Measured progress
 
