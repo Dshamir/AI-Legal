@@ -3,6 +3,30 @@
 Upstream keeps its release notes on GitHub Releases. This file records only what the fork
 adds on top of each upstream tag.
 
+## [2.0.0-mercury.3] — 2026-12-06
+
+Base unchanged (upstream v2.0.0). PRs #14–#16 on top of #12; merge order #1 … #12, #14, #15, #16, #13.
+
+### What's new
+- `ailegal.sh` is shellcheck-clean (C3, PR #14).
+- Storage access key is 20 characters (`mike` + 16 random mixed-case); new `mint-env.sh rotate-storage` re-keys RustFS without touching Postgres; production re-keyed 2026-12-06 21:05Z (B14, PR #15).
+- `db:backup` writes owner-only dumps into an owner-only `backups/` (B14, PR #15).
+- word-addin dependency-audit leg: upstream's own cure ported unchanged, plus one new dev-only node-tar advisory allowlisted with upstream's exact scope; all four audit legs pass locally (B11, PR #16).
+- The Cloudflare Access app for the retired v1 admin paths is gone; those paths answer 404 (E3).
+
+### What's next
+- A3: one model-provider key so chat answers (blocked: the key is not visible to the session).
+- U6: upstream v2.1.0 is tagged; adopting it is a new adopt-cycle.
+- B5: choose an outbound mail relay.
+
+### Known issues
+- Until A3, chat and drafting features return a provider error; documents, projects and upload work.
+- No scheduled database backup; one manual dump is kept (`backups/`, 600).
+
+### Best practices
+- Rotate storage keys with `rotate-storage`, verify with smoke, then shred `.env.internal.old`.
+- Never hand-edit the audit allowlist without an exact scope; copy the scope of an existing entry for the same package copy.
+
 ## [2.0.0-mercury.2] — 2026-12-05
 
 Base unchanged (upstream v2.0.0). Fork-only hardening after the cutover (PRs #5–#9).

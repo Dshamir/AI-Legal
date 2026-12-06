@@ -40,7 +40,7 @@ production (`https://ailegal.nexless.cloud`, `NODE_ENV=production`), recreates t
 for `/health`, and runs the smoke. The v1 containers and `ailegal_*` volumes are left in place
 for rollback: `docker start ailegal-nginx-1` after `./ailegal.sh down` puts v1 back on 8716.
 
-## Internal credentials (B7, B12, B13)
+## Internal credentials (B7, B12, B13, B14)
 
 Postgres and RustFS credentials live in **`./.env.internal`** (mode 600, gitignored), one value per
 role: `PG_PASSWORD` (superuser `postgres`), `PG_AUTH_PASSWORD` (`supabase_auth_admin`),
@@ -70,6 +70,23 @@ password — that was a four-minute outage on 2026-12-05 01:50Z. Changing `PG_PA
 recreates the `db` container (its env changes): ~20 s of database restart. RustFS needs no data
 change; new keys apply on container recreate.
 
+**Storage keys only (B14).** No database step:
+
+```bash
+deploy/mercury/mint-env.sh rotate-storage   # keeps PG_* lines, writes .env.internal.old (600)
+./ailegal.sh up && ./ailegal.sh smoke         # recreates storage, createbucket, backend, workflow-sync
+shred -u .env.internal.old                    # once smoke passes; rotate-storage refuses while it exists
+```
+
+The access key is `mike` + 16 random `[A-Za-z0-9]` (20 characters, the S3-compatible ceiling); the
+secret is 40 random characters. First live run 2026-12-06 21:05Z: 8 s recreate, bucket contents
+unchanged, the old key answers `InvalidAccessKeyId`.
+
+**By design (B14):** db, auth, rest and storage still receive their own credential as a plain
+environment variable, because GoTrue, PostgREST and RustFS read them only that way. The app
+containers (backend, workflow-sync) get no database credential at all. `db:backup` writes
+owner-only files into an owner-only `backups/`, because `pg_dumpall` carries role password hashes.
+
 ## Health
 
 - `/health` — backend only (upstream's endpoint).
@@ -98,7 +115,8 @@ Upgrading to a newer upstream tag: merge the tag into `main`, `./ailegal.sh buil
   `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY` in `.env` or a per-user key in Settings.
 - **No outbound SMTP.** Mailpit catches auth mail inside the network; nobody receives it by email.
 - **Internal credentials** are per deployment and per role (see above); the upstream defaults are gone.
-- **pgAdmin / GlitchTip paths** (`/pgadmin`, `/glitchtip`, `/rest`) from v1 no longer exist; the
-  Cloudflare Access application covering them can be retired.
+- **pgAdmin / GlitchTip paths** (`/pgadmin`, `/glitchtip`, `/rest`) from v1 no longer exist and
+  answer 404 from the edge. Their Cloudflare Access application ("ailegal admin tools") was deleted
+  on 2026-12-06 (E3); its definition is kept privately for re-creation.
 - **v1 fork-only features** (AI writing assistant) are not in v2; the code stays reachable in git
   history at `cb3925de`.

@@ -110,3 +110,48 @@ No production, cloud or data write. Live re-measured: public `/health` `/healthz
 - PW19: `backups/mike-v2-20261206T132316Z.sql.gz` (444 KB) written by that `db:backup`. Undo: delete the file.
 - Roaster round 4: see below.
 - Roaster round 4 (independent, read-only): 9 claims HELD, 0 refuted — diffstat, shellcheck before/after (2 warnings → 0 at `-S warning`; the SC2086 note also cleared), `bash -n`, no reads of `$i`/`$_` anywhere, directive scoped to one line, live wrapper byte-identical to `bb6416a2`, public `/healthz` 200. Risks: R1 `db:backup` now aborts if `date` fails instead of writing `mike-v2-.sql.gz` (failure-path only, the safer behaviour; noted here and in PR #14); R2 the smoke_upload tidy-ups cleared an info-level finding beyond the warning scope (harmless); R3 pre-existing info-level SC2015 ×9 and SC1091 ×2 remain (out of scope, no info gate adopted).
+
+## ALL REC answers round 5 — 2026-12-06 21:02–21:30Z
+
+Answers received: `A3 exported anthropic` · `B5 GO <relay>` · `B11 GO port` · `B14 GO` · `U6 GO <tag>` · `E1 KEEP` · `E2 KEEP` · `E3 DELETE` · `F1 GO` · `F2 GO` · `F3 HOLD` · `F6 DELETE` · `F7 DELETE`.
+
+| Code | Outcome |
+|---|---|
+| A3 | BLOCKED — `ANTHROPIC_API_KEY` is not in the session environment, the shell profiles, or either `.env` (the variable there is empty). Nothing changed. |
+| B5, U6 | NOT FIRED — the answers carried the template placeholders `<relay>` / `<tag>`. Upstream now has `v2.1.0`. |
+| B11 | DELIVERED — PR #16 `bb9825d3`; nothing live changes (word-addin is not deployed). |
+| B14 | DELIVERED — PR #15 `3e89c334` + `bda1c935`; applied live. |
+| E3 | DELIVERED — Access app deleted. |
+| F2 | WAITING — 0 of 16 PRs merged. |
+| F6, F7 | DELIVERED. |
+| F1 | DELIVERED last (see PW27). |
+
+Production writes (each with undo):
+
+| # | Time (Z) | Write | Undo |
+|---|---|---|---|
+| PW20 | 21:04:18 | Cloudflare Access app "ailegal admin tools" (`130efbc7…`, covered `/pgadmin`, `/glitchtip`, `/rest`) deleted. All three paths answered 404 from the edge before and after. | Re-create from `.private-notes/e3-access-backup/app-130efbc7-….json` |
+| PW21 | 21:05:54 | `db:backup` → `backups/mike-v2-20261206T210554Z.sql.gz` (456 KB) — kept as the one retained backup | delete file |
+| PW22 | 21:05:57–21:06:05 | `rotate-storage` + `up`: storage, createbucket, backend, workflow-sync recreated (8 s); db/auth/rest untouched. Bucket `mike` 6 objects / 283,124 bytes before and after; old key → `InvalidAccessKeyId`; smoke 13/13 | rotate again (old key is revoked by design) |
+| PW23 | 21:06:35 | F6: `.env.internal.old` shredded | none (holds only the revoked storage key) |
+| PW24 | 21:06:35 | F7: deleted `mike-v2-20261205T015021Z`, `20261205T032204Z`, `20261206T132316Z` (.sql.gz, each passed `gzip -t` first) | none; PW21 is newer |
+| PW25 | 21:06:44 | `backups/` chmod 700, retained dump chmod 600; test dump `20261206T210644Z` written by the new `db:backup` (600) and deleted | chmod back |
+| PW26 | 21:10 | `.private-notes/e3-access-backup` chmod 700, its JSON 600 (roaster r5) | chmod back |
+| PW27 | 21:14:37 | `db:backup` success-path test dump `20261206T211437Z` written (600) and deleted; failure-path test with a failing `docker` wrote nothing | — |
+| PW28 | 21:14 | Retained backup copied to the other NVMe disk: `~/backups/ailegal-v2/mike-v2-20261206T210554Z.sql.gz` (600, dir 700), byte-identical | delete the copy |
+| PW29 | 21:14:50 | F1: both generated-password files shredded from the session scratchpad. Both passwords were shown to the Admiral on 2026-12-03, so nobody is locked out. Consequence: `./ailegal.sh smoke` now needs `MIKE_SMOKE_EMAIL` / `MIKE_SMOKE_PASSWORD` exported by the operator (C4). | reset via the GoTrue admin API |
+
+Smoke 13/13 at 21:06Z (after re-key) and 21:14:50Z (after the roaster cures, final wrapper). Public `/health` `/healthz` `/login` 200; `/pgadmin` `/glitchtip` `/rest/v1/` 404.
+
+### Roaster round 5 (independent, read-only)
+
+13 claims, 13 HELD, 0 refuted: rotate-storage semantics; live key length 20 and no `.old`; backend, workflow-sync, storage and createbucket keys all equal the file; 0 PG_/STORAGE_ keys in any of 13 containers; bucket 6 objects / 283,124 bytes, wrong and default keys refused; db/auth/rest not recreated; backup 700/600 and complete; B11 files byte-identical to upstream main plus one entry with identical scope; advisory range `< 8.0.0` and a single dev-only tar copy; B11 touches nothing deployed; PR stack; public 404/200; Access app 404 at the API and no app mentions ailegal (33 apps); backup sufficient to re-create (policy inline); edge exposes nothing, traversal probes included.
+
+Seven risks, six cured the same round:
+1. PR stack split (#13 and #15 both on C3) → record branch rebased onto B11 and pushed; #13 base → `fix/b11-word-addin-audit`.
+2. #14/#15 red on word-addin until #16 lands → merge #14, #15, #16 together (noted on the PRs).
+3. Access backup world-readable → 700/600 (PW26).
+4. `db:backup` left a partial file on failure → `.part` + rename, both paths tested (`c93bbe77`, PW27).
+5. `rotate-storage` rewrote in place via /tmp → same-dir mktemp, trap, atomic rename (`c93bbe77`), re-tested on a copy.
+6. Allowlist reason copied from other advisories → rewritten for GHSA-9239, REMOVE WHEN tar ≥ 8.0.0 (`d92c1b0f`).
+7. One backup on the same disk → copy on the other NVMe (PW28).
