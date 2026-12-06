@@ -213,7 +213,43 @@ cmd_backup_install_timer() {
   systemctl --user enable --now ailegal-backup.timer >/dev/null
   pass "ailegal-backup.timer installed for $ROOT; next run: $(systemctl --user show ailegal-backup.timer -p NextElapseUSecRealtime --value)"
 }
-cmd_db_restore() { local f="${1:-}"; [ -r "$f" ] || die "db:restore <file.sql.gz>"; gunzip -c "$f" | "${COMPOSE[@]}" exec -T db psql -U postgres -d postgres; }
+# db:restore — load a db:backup dump into an EMPTY database (B15). Proven procedure (staging drill
+# 2026-12-06): on a fresh volume start `db` and `auth` once so GoTrue creates its full auth schema,
+# then `up db` alone and run this. It connects as supabase_admin (postgres is not a superuser in the
+# Supabase image) with session_replication_role=replica on every connection, because pg_dumpall
+# loads tables alphabetically (auth.identities before auth.users) and reconnects per database.
+# "already exists" errors are expected; anything else is printed. Refuses a database that already
+# has users unless MIKE_RESTORE_FORCE=1.
+cmd_db_restore() {
+  local f="${1:-}"; [ -r "$f" ] || die "db:restore <file.sql.gz>"
+  need_env; gzip -t "$f" || die "$f is not a valid gzip file"
+  # The guard must see a real number: a failed query (db down, wrong MIKE_PROJECT, no auth schema)
+  # is a refusal, never "0 users" (roaster r6).
+  local users
+  users="$("${COMPOSE[@]}" exec -T db psql -U supabase_admin -d postgres -Atc 'select count(*) from auth.users' 2>/dev/null)" \
+    || die "cannot count auth.users (is db up for project $PROJECT, and has auth run once?)"
+  case "$users" in ''|*[!0-9]*) die "unexpected auth.users count: '$users'" ;; esac
+  [ "$users" = 0 ] || [ "${MIKE_RESTORE_FORCE:-}" = 1 ] || die "database already has $users user(s); restore targets an empty volume (MIKE_RESTORE_FORCE=1 to override)"
+  mkdir -p "$BACKUP_DIR"; chmod 700 "$BACKUP_DIR"
+  local log rc; log="$BACKUP_DIR/restore-$(date -u +%Y%m%dT%H%M%SZ).log"
+  # ALTER ROLE ... PASSWORD lines are dropped: the target keeps the role passwords that match
+  # ./.env.internal (a dump taken before a B12/B14 rotation would otherwise break auth and rest).
+  set +e
+  ( umask 077
+    gunzip -c "$f" | grep -vE "^ALTER ROLE [^ ]+ WITH .*PASSWORD '" \
+      | "${COMPOSE[@]}" exec -T -e PGOPTIONS='-c session_replication_role=replica' db \
+          psql -v ON_ERROR_STOP=0 -U supabase_admin -d postgres > "$log" 2>&1 )
+  rc=$?; set -e
+  chmod 600 "$log"
+  [ "$rc" = 0 ] || { tail -3 "$log" >&2; die "restore pipeline exited $rc (psql could not run or connect); see $log"; }
+  local other; other="$(grep -E '^(ERROR|FATAL|psql: error|PANIC)' "$log" | grep -vE '^ERROR: +(.* already exists( with same argument types)?|multiple primary keys .*|duplicate key value violates unique constraint "schema_migrations_pkey")$' || true)"
+  say "restore log $log: $(grep -cE '^(ERROR|FATAL)' "$log" || true) error line(s), expected kinds excluded below"
+  if [ -n "$other" ]; then printf '%s\n' "$other" | sort | uniq -c; fail "unexpected restore errors; compare row counts before trusting this restore"; return 1; fi
+  local summary
+  summary="$("${COMPOSE[@]}" exec -T db psql -U supabase_admin -d postgres -Atc "select count(*)||' users, '||(select count(*) from public.schema_migrations)||' ledger rows' from auth.users")" \
+    || die "restore finished but the result cannot be read"
+  pass "restored $(basename "$f"): $summary"
+}
 
 cmd_cutover() {
   need_env
