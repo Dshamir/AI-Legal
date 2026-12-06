@@ -206,3 +206,5 @@ Cosmetic, not changed: installed unit comment shows the substituted path; edge `
 |---|---|---|---|
 | PW37 | 21:50 | Live tree → `e365ed46` (B15 follow-up, C6, B17; scripts only, no container restart; edge file unchanged, same inode) | `git checkout fix/b16-edge-host` |
 | PW38 | 21:52:06 | `backup-nightly.sh` on the C6 code: `20261206T215206Z` on both disks; all 4 dumps carry the completion trailer; smoke PASS afterwards | delete files |
+
+CI at 21:58Z: #19 22 pass after one re-run (upstream desktop packaged-app e2e timed out once at a 10 s click wait; passed on re-run, no desktop/ change in the merge) · #20–#22 20 pass · #23 18 pass, 2 pending · no failures.
