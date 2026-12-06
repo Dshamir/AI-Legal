@@ -169,7 +169,9 @@ cmd_accounts_smoke() {
   need_env
   grep -qE '^MIKE_SMOKE_EMAIL=' "$ROOT/.env.internal" && die "smoke account already recorded in .env.internal"
   local email="${MIKE_SMOKE_ACCOUNT:-smoke-mercury@ailegal.nexless.cloud}"
-  local pw; pw="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)"
+  # `|| true`: with pipefail, tr's SIGPIPE when head closes the pipe would abort the script
+  local pw; pw="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40 || true)"
+  [ "${#pw}" -eq 40 ] || die "could not generate a password"
   MIKE_NEW_PW="$pw" cmd_accounts_create "$email" >/dev/null || die "could not create $email"
   { echo "# smoke login (C4): dedicated account, used only by ./ailegal.sh smoke"
     echo "MIKE_SMOKE_EMAIL=$email"; echo "MIKE_SMOKE_PASSWORD=$pw"; } >> "$ROOT/.env.internal"
