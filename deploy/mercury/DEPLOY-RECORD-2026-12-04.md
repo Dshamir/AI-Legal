@@ -96,6 +96,8 @@ Database after init: 77 public tables, 166 rows in `schema_migrations`, 2 users,
 | 2026-12-05 03:22Z | + per-role Postgres passwords (B12), `.env.internal` split (B13), smoke cleanup (C2) + roaster cures | `ed13d4c2` (images unchanged) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
 | 2026-12-06 21:05Z | + 20-char storage key, re-keyed live (B14); word-addin audit cure (B11); shellcheck-clean wrapper (C3) | `c93bbe77` (images unchanged) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
 | 2026-12-06 21:34Z | **upstream v2.1.0** (U6) + smoke account (C4), nightly backup (C5), working restore (B15), edge Host port (B16) | `d04f7fba` (images `mike-backend:mercury` / `mike-frontend:mercury`) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
+| 2026-12-06 23:22Z | + Anthropic key (A3); backend recreated on the same image | `f0a2361c` (image `5990ba27`) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
+| 2026-12-06 23:25Z | + B18 guard (edge comment, rate-limit smoke check); edge recreated | `e340958e` | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
 
 ## ALL REC round 3 — 2026-12-06 02:32–02:40Z
 
@@ -208,3 +210,28 @@ Cosmetic, not changed: installed unit comment shows the substituted path; edge `
 | PW38 | 21:52:06 | `backup-nightly.sh` on the C6 code: `20261206T215206Z` on both disks; all 4 dumps carry the completion trailer; smoke PASS afterwards | delete files |
 
 CI at 21:58Z: #19 22 pass after one re-run (upstream desktop packaged-app e2e timed out once at a 10 s click wait; passed on re-run, no desktop/ change in the merge) · #20–#22 20 pass · #23 18 pass, 2 pending · no failures.
+
+## Answers round 7 — 2026-12-06 23:15–23:35Z (chat live)
+
+Answer: `A3 in-env | B18 GO | F8 KEEP | E2 KEEP | B5 GO smtp.host:587 | F2 GO`
+
+| Code | Outcome |
+|---|---|
+| A3 | DELIVERED. The Admiral wrote the key with the hidden-prompt one-liner; the first attempt failed harmlessly because the key was not exported in that shell. The `.env` line now has 106 characters and starts `sk-ant-` (only those two facts were read). Backend recreated; in the container the key has length 106. A real chat through the edge as the smoke account, model `claude-sonnet-5-5`, answered `pong` in about 1 s; the chat was then deleted (204). |
+| B18 | DELIVERED (premise refuted, guard added), PR #24. Measured on production: four forged documentation addresses each got their own 300-request bucket (299, 298 for a repeat, 299, 299). Cloudflare's X-Forwarded-For passes through `location /` unchanged, and the backend (`trust proxy 1`) keys on its last entry, which is the client. The queued fix (`$proxy_add_x_forwarded_for` in `location /`) would have appended the edge's peer address and created the shared bucket B18 described. Nothing reads Host on the frontend: there is no middleware redirect and no server action, and the backend uses `API_PUBLIC_URL`. No staging run was needed: the change to `edge.conf` is a comment only, and the new smoke check was proven both ways against production (passes as configured; fails when the append is simulated). |
+| F8 | KEEP. Rollback images stay until 2026-12-13. |
+| E2 | KEEP. v1 volumes stay; the window ends 2026-12-19. |
+| B5 | NOT FIRED. `smtp.host:587` is the example placeholder from the answer grammar, and `smtp.host` has no DNS record. Needs a real relay host, plus the relay's login answered as `exported`. |
+| F2 | NOT FIRED BY THE SESSION. All 24 PRs are open. The session never merges; the Admiral merges #1…#12, #14…#24, #13. |
+
+| # | Time (Z) | Write | Undo |
+|---|---|---|---|
+| PW39 | 23:19:44 | Admiral: `ANTHROPIC_API_KEY` written to `.env` (mode 600 kept) | blank the line, then `up --no-deps backend` |
+| PW40 | 23:22:04 | Backend recreated (`up --no-deps backend`); `/healthz` 200; no error lines in the log | as PW39 |
+| PW41 | 23:22:43 | Chat probe as the smoke account: 1 chat created, then deleted (204). The first attempt was refused with 400 `model_required` and created nothing. Provider spend: one short turn. | none needed |
+| PW42 | 23:24–23:26 | Rate-limit probes, 13 requests from documentation-range addresses (RFC 5737), plus 3 from a simulated shared address `10.200.33.77`. The counters expire after 15 min. | none needed |
+| PW43 | 23:25:50 | Live tree → `e340958e` (record rebased onto B18); edge force-recreated so it loads the new `edge.conf` (comment only); smoke 14/14 | `git checkout f0a2361c`, recreate edge |
+| PW44 | 23:23, 23:26 | Two smoke runs: 2 upload round-trips; documents deleted (204); the upload session rows stay (C2) | none needed |
+
+Roaster r7: not run. The round changed only a comment and one smoke check. That check was verified adversarially by the simulated-append negative test.
+

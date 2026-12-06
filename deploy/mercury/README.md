@@ -147,12 +147,15 @@ upstream's published images lack the fork's dependency pins and are never pulled
 
 ## Known gaps
 
-- **No model-provider key** is set in `.env` (the v1 stack had none either). Chat answers need
-  `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY` in `.env` or a per-user key in Settings.
+- **Only the Anthropic key** is set in `.env` (A3, 2026-12-06 23:22Z). Gemini and OpenAI models need
+  `GEMINI_API_KEY` / `OPENAI_API_KEY` in `.env` or a per-user key in Settings. After editing `.env`, run
+  `./ailegal.sh up --no-deps backend`, which recreates the backend with the new environment.
 - **Presigned uploads on a non-default port** failed before B16 (the edge forwarded `Host` without
   the port); fixed, staging uploads now pass.
-- **Edge `/` route** sends `Host: frontend:3000` and no forwarding headers to the frontend
-  (B18, open): IP-keyed limits may see one client. Fix after a staging run.
+- **Edge `/` route** sends `Host: frontend:3000` and adds no forwarding headers of its own (B18, measured
+  2026-12-06). This is deliberate. Cloudflare's X-Forwarded-For passes through unchanged, so rate limits
+  key on each client. Do not add `$proxy_add_x_forwarded_for` there: it would put every visitor in one
+  bucket. `smoke` checks this.
 - **No outbound SMTP.** Mailpit catches auth mail inside the network; nobody receives it by email.
 - **Internal credentials** are per deployment and per role (see above); the upstream defaults are gone.
 - **pgAdmin / GlitchTip paths** (`/pgadmin`, `/glitchtip`, `/rest`) from v1 no longer exist and

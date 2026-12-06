@@ -1,7 +1,7 @@
 # Scorecard — Mike v2 adoption and cutover · session MERCURY-Mike-AI-Leagl-DEC03 · 2026-12-04/05
 
 Markdown twin of the Word evidence report (`.private-notes/SCORECARD-2026-12-04.docx`, not in git).
-Values marked **M** were re-measured at 2026-12-06 21:53Z (rev 7, six answer rounds, six roaster rounds); values marked **R** come from records (logs, git, CI).
+Values marked **M** were re-measured at 2026-12-06 23:27Z (rev 8, seven answer rounds, six roaster rounds); values marked **R** come from records (logs, git, CI).
 
 ## Evidence boundary
 
@@ -39,8 +39,8 @@ facts (users, migrations, tables) are proven by `psql` output inside the stack, 
 | B16 | Edge forwards port for presigned uploads | DELIVERED | PR #21 · staging PUT 403 → 200 **M** |
 | C6 | Nightly verifies the exact file | DELIVERED | PR #22 · trailer check, name-ordered prune, 4 drills **M** |
 | B17 | Secrets out of process arguments | DELIVERED | PR #23 · ps sniffer 0 hits (control 5) **M** |
-| B18 | Edge `location /` forwarding headers | FOUND, OPEN | roaster r6 risk 6 · needs a staging run |
-| A3 | model-provider key | BLOCKED | `.env` key line still empty (2026-12-06 21:18Z) |
+| B18 | Edge `location /` forwarding headers | DELIVERED (premise refuted) | PR #24 · per-client buckets measured on prod · guard comment + smoke check, proven both ways **M** |
+| A3 | model-provider key | DELIVERED | Anthropic key len 106 in backend · real chat via edge answered `pong`, chat deleted **M** |
 | C3 | shellcheck-clean wrapper | DELIVERED | PR #14 · `bb6416a2` · 0 warnings across 3 scripts · smoke 13/13 ×2 · db:backup exercised **M** |
 | F5 | session scratchpad cleanup | DELIVERED | 16 files removed on 2026-12-06 02:33Z, 4 shredded (rendered compose configs, login output) **M** |
 | B10 | 01:50Z incident record | ACKNOWLEDGED | ALL REC 03:1xZ |
@@ -59,19 +59,19 @@ facts (users, migrations, tables) are proven by `psql` output inside the stack, 
 | Lint/typecheck | own files only + word-addin | PASS | `bash -n`, `nginx -t`, `compose config`, shellcheck 0.11.0 **M** | yes | 0 errors · shellcheck -S warning: 0 findings across ailegal.sh, db-roles.sh, mint-env.sh (was 4, all ailegal.sh) | upstream code untouched | — | — |
 | Test (upstream CI) | PR #1–#9 | PARTIAL | GitHub Actions **R** | yes | #5 before follow-up: pass 13 · fail 2 (audit frontend, word-addin) · pending 7; re-run after `a89e48ce` pending at write time | frontend audit cured locally (exit 0); word-addin stays red (B11, dev-only, not deployed) | advisory feed is live — the gate is a moving target | B11; U6 catch-up |
 | Review | roaster (independent agent) ×5 | PASS | live probes **M** | yes | r1 10 held · r2 9 held + 1 refute cured · r3 14 held · r4 9 held · r5 13 held, 7 risks → 6 cured, 1 merge-order note · r6 10 held + 2 part-refutes cured, 6 risks → 5 cured, 1 open (B18) | 0 open refutes | — | — |
-| Smoke | staging 8721 → prod 8716 → public | PASS | curl **M** | yes | 13/13 (incl. upload round-trip) | real cookie login + presigned PUT via public edge | — | — |
+| Smoke | staging 8721 → prod 8716 → public | PASS | curl **M** | yes | 14/14 (incl. upload round-trip and per-client rate limits) + real chat turn | real cookie login + presigned PUT via public edge | — | — |
 | Live gates | /health, /healthz, edge health, 13 containers | PASS | docker **M** | yes | 10 up, 3 one-shots exit 0 | 4-min outage 01:50–01:54Z during B7 (recorded) | order-of-operations | README rotation section |
 | Docs | runbook, deploy record, changelog, CLAUDE.md, memory | PASS | files **M** | yes | 5 files | — | — | — |
 | Durable state | memory, OUTSTANDING, RESUME-POINTER | PASS | files **M** | yes | 3 files | — | — | — |
-| Data writes | PW1–PW38 | PASS | deploy record **R** | yes | 38 writes, undo named for each (3 deletions have none by design) | incl. two credential rotations, alert dismissals, prune | — | — |
+| Data writes | PW1–PW44 | PASS | deploy record **R** | yes | 44 writes, undo named for each (3 deletions have none by design) | incl. two credential rotations, alert dismissals, prune | — | — |
 
 ## Counts (never percentages)
 
 | Delivered | Blocked on Admiral | Found, open | Evidence pending | Drafts unsent | Deferred |
 |---|---|---|---|---|---|
-| 28 (U2 U1 U5 U4 B4 B7 B8 B9 C1 B12 B13 C2 F4 F5 C3 B14 B11 E3 F6 F7 F1 U6 C4 C5 B15 B16 C6 B17) | 3 (A1 A2 A3) | 2 (B5 SMTP, B18 edge headers) | 0 | 0 | 1 (U3) |
+| 30 (U2 U1 U5 U4 B4 B7 B8 B9 C1 B12 B13 C2 F4 F5 C3 B14 B11 E3 F6 F7 F1 U6 C4 C5 B15 B16 C6 B17 A3 B18) | 2 (A1 A2) | 1 (B5 SMTP) | 0 | 0 | 1 (U3) |
 
 ## Measured progress
 
-Mission (six answer rounds): 24 of 24 fireable codes delivered (B4 B7 B8 B9 C1 · B12 B13 C2 F4 · F5 · C3 · B14 B11 E3 F6 F7 F1 · U6 C4 C5 B15 B16 C6 B17); A3 blocked (key line empty), B5 answered with a placeholder, F2 waits on your merge
-Whole app, by phase: v2.1.0 base adopted · deployed · operated with nightly backups and a drilled restore — chat key, mail relay and feature re-port remain.
+Mission (seven answer rounds): 26 of 26 fireable codes delivered (B4 B7 B8 B9 C1 · B12 B13 C2 F4 · F5 · C3 · B14 B11 E3 F6 F7 F1 · U6 C4 C5 B15 B16 C6 B17 · A3 B18). B5 was answered with the example placeholder. F2 waits on your merge.
+Whole app, by phase: v2.1.0 base adopted · deployed · operated with nightly backups and a drilled restore · chat answering. Remaining: mail relay, merge to main, and the feature re-port.
