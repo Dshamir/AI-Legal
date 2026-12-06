@@ -7,7 +7,8 @@
 #   3. keep the newest $MIKE_BACKUP_KEEP  (default 7) in each place; older dumps are removed
 #
 # Pruning only ever touches files named mike-v2-*.sql.gz in those two directories, and only
-# after today's dump exists and passed `gzip -t` in both places.
+# after tonight's dump (named here, C6) passed `gzip -t` and carries pg_dumpall's completion
+# trailer in both places. Order is by the UTC stamp in the name, not by mtime.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SRC="${MIKE_BACKUP_DIR:-$ROOT/backups}"
@@ -18,22 +19,25 @@ case "$KEEP" in ''|*[!0-9]*) echo "backup-nightly: MIKE_BACKUP_KEEP must be a nu
 
 log() { printf '%s backup-nightly: %s\n' "$(date -u +%FT%TZ)" "$*"; }
 
-"$ROOT/ailegal.sh" db:backup
-latest="$(ls -1t "$SRC"/mike-v2-*.sql.gz 2>/dev/null | head -1 || true)"
-[ -n "$latest" ] || { echo "backup-nightly: no dump found in $SRC" >&2; exit 1; }
-gzip -t "$latest"
+complete() { gzip -t "$1" 2>/dev/null && gunzip -c "$1" | tail -n 5 | grep -q 'PostgreSQL database cluster dump complete'; }
+
+# Name the file here and hand it to db:backup, so exactly that file is checked, copied and kept (C6);
+# a stray newer mtime on an old dump can no longer stand in for tonight's.
+latest="$SRC/mike-v2-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
+MIKE_BACKUP_DIR="$SRC" MIKE_BACKUP_FILE="$latest" "$ROOT/ailegal.sh" db:backup
+complete "$latest" || { echo "backup-nightly: $latest missing or incomplete; nothing pruned" >&2; exit 1; }
 umask 077; mkdir -p "$MIRROR"; chmod 700 "$MIRROR"
 cp -p "$latest" "$MIRROR/.$(basename "$latest").part"
 mv "$MIRROR/.$(basename "$latest").part" "$MIRROR/$(basename "$latest")"
-gzip -t "$MIRROR/$(basename "$latest")"
+complete "$MIRROR/$(basename "$latest")" || { echo "backup-nightly: mirror copy incomplete; nothing pruned" >&2; exit 1; }
 log "wrote $(basename "$latest") ($(du -h "$latest" | cut -f1)) to $SRC and $MIRROR"
 
-prune() { # prune <dir>: keep the newest $KEEP mike-v2-*.sql.gz
+prune() { # prune <dir>: keep the newest $KEEP mike-v2-<UTC stamp>.sql.gz, ordered by the stamp in the name
   local dir="$1" f n=0
   while IFS= read -r f; do
     n=$((n + 1)); [ "$n" -le "$KEEP" ] && continue
     rm -f -- "$f" && log "pruned $f"
-  done < <(ls -1t "$dir"/mike-v2-*.sql.gz 2>/dev/null)
+  done < <(find "$dir" -maxdepth 1 -type f -name 'mike-v2-*.sql.gz' -printf '%f\n' | sort -r | sed "s#^#$dir/#")
 }
 prune "$SRC"; prune "$MIRROR"
 log "kept $(ls -1 "$SRC"/mike-v2-*.sql.gz | wc -l) in $SRC, $(ls -1 "$MIRROR"/mike-v2-*.sql.gz | wc -l) in $MIRROR"

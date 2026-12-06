@@ -190,11 +190,21 @@ cmd_mail() {
 }
 
 cmd_db_psql()   { "${COMPOSE[@]}" exec -T db psql -U postgres -d postgres ${1:+-c "$1"}; }
+# dump_complete <file.sql.gz>: gzip intact and the pg_dumpall trailer present (C6)
+dump_complete() { gzip -t "$1" 2>/dev/null && gunzip -c "$1" | tail -n 5 | grep -q 'PostgreSQL database cluster dump complete'; }
 cmd_db_backup() {
   mkdir -p "$BACKUP_DIR"; chmod 700 "$BACKUP_DIR"; local f; f="$BACKUP_DIR/mike-v2-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
+  # MIKE_BACKUP_FILE: the caller names the file (backup-nightly.sh verifies exactly that one, C6).
+  # It must be a mike-v2-*.sql.gz inside BACKUP_DIR.
+  if [ -n "${MIKE_BACKUP_FILE:-}" ]; then
+    case "$MIKE_BACKUP_FILE" in "$BACKUP_DIR"/mike-v2-*.sql.gz) f="$MIKE_BACKUP_FILE" ;; *) die "MIKE_BACKUP_FILE must be $BACKUP_DIR/mike-v2-*.sql.gz" ;; esac
+    [ ! -e "$f" ] || die "$f already exists"
+  fi
   # pg_dumpall carries role password hashes and every user row: owner-only (B14)
-  # written to .part and renamed only when pg_dumpall and gzip both succeed: no truncated dump survives
-  if "${COMPOSE[@]}" exec -T db pg_dumpall -U postgres | (umask 077; gzip > "$f.part"); then
+  # written to .part and renamed only when pg_dumpall and gzip both succeed and the dump carries
+  # pg_dumpall's completion trailer (C6): no truncated dump survives
+  if "${COMPOSE[@]}" exec -T db pg_dumpall -U postgres | (umask 077; gzip > "$f.part") \
+     && dump_complete "$f.part"; then
     mv "$f.part" "$f" && say "backup $f ($(du -h "$f" | cut -f1))"
   else
     rm -f "$f.part"; die "db:backup failed; no file written"
