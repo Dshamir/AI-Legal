@@ -80,7 +80,9 @@ cmd_smoke() {
   case "$body" in 400|401|422) pass "auth login route answers $body for bad credentials" ;; *) fail "auth login route $body"; rc=1 ;; esac
   if [ -n "${MIKE_SMOKE_EMAIL:-}" ] && [ -n "${MIKE_SMOKE_PASSWORD:-}" ]; then
     local jar; jar="$(mktemp)"
-    code="$(curl -s -c "$jar" --max-time 20 -X POST "$EDGE/api/auth/login" -H 'Content-Type: application/json' -H "Origin: ${FRONTEND_URL}" -d "{\"email\":\"$MIKE_SMOKE_EMAIL\",\"password\":\"$MIKE_SMOKE_PASSWORD\"}" -o /dev/null -w '%{http_code}' || true)"
+    # body on stdin from the printf builtin: the password never appears in a process's arguments (B17)
+    code="$(printf '{"email":"%s","password":"%s"}' "$MIKE_SMOKE_EMAIL" "$MIKE_SMOKE_PASSWORD" \
+      | curl -s -c "$jar" --max-time 20 -X POST "$EDGE/api/auth/login" -H 'Content-Type: application/json' -H "Origin: ${FRONTEND_URL}" --data-binary @- -o /dev/null -w '%{http_code}' || true)"
     [ "$code" = 200 ] && pass "real login $code" || { fail "real login $code"; rc=1; }
     code="$(curl -s -b "$jar" --max-time 20 "$EDGE/api/auth/session" -H "Origin: ${FRONTEND_URL}" -o /dev/null -w '%{http_code}' || true)"
     [ "$code" = 200 ] && pass "session with cookie $code" || { fail "session with cookie $code"; rc=1; }
@@ -149,9 +151,12 @@ cmd_accounts_create() {
   local email="${1:-}"; [ -n "$email" ] || die "accounts:create <email>"
   local pw="${MIKE_NEW_PW:-$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 16)}"
   local out
-  out="$(innet -e PW="$pw" -e EMAIL="$email" curlimages/curl:latest -s -X POST http://gateway:8000/auth/v1/admin/users \
-    -H "Authorization: Bearer $SUPABASE_SECRET_KEY" -H "apikey: $SUPABASE_SECRET_KEY" -H 'Content-Type: application/json' \
-    -d "{\"email\":\"$email\",\"password\":\"$pw\",\"email_confirm\":true}")"
+  case "$email$pw" in *[\"\\]*) die "email and password must not contain quotes or backslashes" ;; esac
+  # The service key and the password travel as a curl config on stdin, written by the printf builtin:
+  # neither appears in the arguments of docker or curl, where ps and /proc would show them (B17).
+  out="$(printf 'header = "Authorization: Bearer %s"\nheader = "apikey: %s"\nheader = "Content-Type: application/json"\ndata = "{\\"email\\":\\"%s\\",\\"password\\":\\"%s\\",\\"email_confirm\\":true}"\n' \
+      "$SUPABASE_SECRET_KEY" "$SUPABASE_SECRET_KEY" "$email" "$pw" \
+    | innet -i curlimages/curl:latest -s -X POST -K - http://gateway:8000/auth/v1/admin/users)"
   if echo "$out" | grep -q '"id"'; then
     pass "created $email"
     if [ -z "${MIKE_NEW_PW:-}" ]; then
