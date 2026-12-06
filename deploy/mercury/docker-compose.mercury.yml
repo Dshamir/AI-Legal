@@ -1,4 +1,4 @@
-# MERCURY deployment layer for Mike v2 (open-legal-products/mike v2.0.0 base).
+# MERCURY deployment layer for Mike v2 (open-legal-products/mike v2.1.0 base).
 #
 #   docker compose -p ailegalv2 -f docker-compose.yml -f deploy/mercury/docker-compose.mercury.yml up -d
 #
@@ -12,7 +12,10 @@
 #   * storage CORS allows the public origin so presigned browser uploads work via /mike/;
 #   * internal Postgres and RustFS credentials come from ${PG_PASSWORD} (superuser),
 #     ${PG_AUTH_PASSWORD} (supabase_auth_admin), ${PG_AUTHENTICATOR_PASSWORD} (authenticator)
-#     and ${STORAGE_*_KEY} instead of the upstream defaults (B7, B12).
+#     and ${STORAGE_*_KEY} instead of the upstream defaults (B7, B12);
+#   * images are fork-local (mike-backend:mercury, mike-frontend:mercury) and never pulled:
+#     upstream v2.1.0 defaults to ghcr.io/open-legal-products images, which lack this fork's
+#     dependency pins. `./ailegal.sh build` makes them; `up` refuses to start without them (U6).
 #
 # All values come from the root .env written by deploy/mercury/mint-env.sh. ailegal.sh
 # wraps the long compose command.
@@ -61,6 +64,8 @@ services:
   # One-shot: inherits the postgres image healthcheck but never runs a server, so without
   # this it is reported "unhealthy" after exiting 0.
   db-init:
+    image: mike-backend:mercury
+    pull_policy: never
     healthcheck:
       disable: true
     environment:
@@ -75,6 +80,8 @@ services:
       - ./deploy/mercury/storage-cors.json:/storage-cors.json:ro
 
   workflow-sync:
+    image: mike-backend:mercury
+    pull_policy: never
     environment:
       - R2_ACCESS_KEY_ID=${STORAGE_ACCESS_KEY}
       - R2_SECRET_ACCESS_KEY=${STORAGE_SECRET_KEY}
@@ -83,6 +90,8 @@ services:
     ports: !reset []
 
   backend:
+    image: mike-backend:mercury
+    pull_policy: never
     ports: !reset []
     environment:
       - NODE_ENV=${NODE_ENV:-production}
@@ -92,6 +101,8 @@ services:
       - SENTRY_DISABLED=true
 
   frontend:
+    image: mike-frontend:mercury
+    pull_policy: never
     ports: !reset []
     environment:
       - SENTRY_DISABLED=true
