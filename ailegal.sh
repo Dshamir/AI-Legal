@@ -80,6 +80,7 @@ cmd_smoke() {
   case "$body" in 400|401|422) pass "auth login route answers $body for bad credentials" ;; *) fail "auth login route $body"; rc=1 ;; esac
   smoke_ratelimit_keys || rc=1
   smoke_gotrue_ratelimit || rc=1
+  smoke_mail_relay || rc=1
   if [ -n "${MIKE_SMOKE_EMAIL:-}" ] && [ -n "${MIKE_SMOKE_PASSWORD:-}" ]; then
     local jar; jar="$(mktemp)"
     # body on stdin from the printf builtin: the password never appears in a process's arguments (B17)
@@ -138,6 +139,20 @@ smoke_gotrue_ratelimit() {
   case "$other" in "400 "*) ;; *)
     fail "gotrue limits look shared or broken: $b got ${other%% *}"; return 1 ;; esac
   pass "gotrue limits per client ($a 429 at try $hit, same /64 429, $b 400)"
+}
+
+# B5: GoTrue's SMTP relay in the backend greets the auth container and refuses any other
+# (MAIL_RELAY_ALLOWED_HOSTS). Only a greeting and QUIT: no message is ever sent.
+smoke_mail_relay() {
+  local -; set +e +o pipefail
+  local ok bad
+  ok="$("${COMPOSE[@]}" exec -T auth sh -c '(sleep 2; printf "QUIT\r\n") | nc -w 5 backend 2525' 2>/dev/null | head -1 | tr -d '\r')"
+  bad="$("${COMPOSE[@]}" exec -T edge sh -c '(sleep 2; printf "QUIT\r\n") | nc -w 5 backend 2525' 2>/dev/null | head -1 | tr -d '\r')"
+  case "$ok" in "220 "*"Mike mail relay"*) ;; *) fail "mail relay greeting to auth: '${ok:-none}'"; return 1 ;; esac
+  case "$bad" in
+    "554 "*) pass "mail relay greets auth, refuses edge (554)" ;;
+    *) fail "mail relay did not refuse edge: '${bad:-none}'"; return 1 ;;
+  esac
 }
 
 smoke_ratelimit_keys() {
