@@ -43,6 +43,13 @@ services:
       GOTRUE_DISABLE_SIGNUP: ${GOTRUE_DISABLE_SIGNUP:-true}
       GOTRUE_EXTERNAL_GOOGLE_ENABLED: "false"
       GOTRUE_MAILER_AUTOCONFIRM: ${GOTRUE_MAILER_AUTOCONFIRM:-false}
+      # Per-address limits (B19). GoTrue applies its /token, /recover, /verify, /otp and MFA limits
+      # ONLY when this names a header, and keys on the header's exact FIRST value. Without it every
+      # password guess is unthrottled. The edge sets X-Mike-Ratelimit-Key from Cloudflare's
+      # CF-Connecting-IP (IPv6 cut to its /64) and overwrites any client copy; X-Forwarded-For must
+      # NOT be used, because its first value is whatever the client sent. Requests without it (local
+      # probes on the loopback edge) are not limited and GoTrue logs a warning. Smoke checks it.
+      GOTRUE_RATE_LIMIT_HEADER: X-Mike-Ratelimit-Key
 
   rest:
     environment:
