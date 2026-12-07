@@ -1,7 +1,11 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { listMyOrgInvitations, type OrgInvitation } from "@/app/lib/mikeApi";
+import {
+    getMailSettings,
+    listMyOrgInvitations,
+    type OrgInvitation,
+} from "@/app/lib/mikeApi";
 import SettingsLayout from "./layout";
 
 const push = vi.fn();
@@ -22,6 +26,7 @@ vi.mock("@/app/contexts/AuthContext", () => ({
 
 vi.mock("@/app/lib/mikeApi", () => ({
     listMyOrgInvitations: vi.fn(),
+    getMailSettings: vi.fn(),
 }));
 
 // What Privacy & Data may do in the active workspace; everything unless a
@@ -36,6 +41,8 @@ describe("SettingsLayout", () => {
         vi.clearAllMocks();
         pathname = "/settings/memory";
         vi.mocked(listMyOrgInvitations).mockResolvedValue([]);
+        // Not an instance admin unless a test says otherwise (B5).
+        vi.mocked(getMailSettings).mockResolvedValue(null);
         dataActions.canExport = true;
         dataActions.canDelete = true;
     });
@@ -132,5 +139,34 @@ describe("SettingsLayout", () => {
         );
         await user.click(organizations);
         expect(push).toHaveBeenCalledWith("/settings/organizations");
+    });
+
+    it("lists Mail only for an instance admin (B5)", async () => {
+        vi.mocked(getMailSettings).mockResolvedValue({
+            settings: null,
+            relayEnabled: true,
+            fallback: "mailpit:1025",
+            adminEmail: "admin@example.com",
+        });
+        render(
+            <SettingsLayout>
+                <div />
+            </SettingsLayout>,
+        );
+        expect(
+            await screen.findByRole("button", { name: "Mail" }),
+        ).toBeInTheDocument();
+    });
+
+    it("does not list Mail for anyone else (B5)", async () => {
+        render(
+            <SettingsLayout>
+                <div />
+            </SettingsLayout>,
+        );
+        await waitFor(() => expect(getMailSettings).toHaveBeenCalled());
+        expect(
+            screen.queryByRole("button", { name: "Mail" }),
+        ).not.toBeInTheDocument();
     });
 });

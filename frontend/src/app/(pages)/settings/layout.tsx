@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { useAuth } from "@/app/contexts/AuthContext";
@@ -12,6 +12,7 @@ import {
 } from "@/app/components/settings/SettingsShell";
 import { SettingsSearch } from "@/app/components/settings/SettingsSearch";
 import { SETTINGS_SEARCH_ENTRIES } from "@/app/lib/settingsSearch";
+import { getMailSettings } from "@/app/lib/mikeApi";
 
 const TABS: SettingsShellTab[] = [
     { id: "account", label: "Account", href: "/settings" },
@@ -51,6 +52,13 @@ const TABS: SettingsShellTab[] = [
     },
 ];
 
+// Instance admins only (B5, MERCURY): listed when GET /admin/mail answers.
+const MAIL_TAB: SettingsShellTab = {
+    id: "mail",
+    label: "Mail",
+    href: "/settings/mail",
+};
+
 export default function SettingsLayout({
     children,
 }: {
@@ -66,12 +74,25 @@ export default function SettingsLayout({
     // owners allow neither exports nor bulk deletes, so it is not listed.
     const { canExport, canDelete } = useMemberDataActions();
     const hidePrivacyData = !canExport && !canDelete;
+    const [isMailAdmin, setIsMailAdmin] = useState(false);
+    useEffect(() => {
+        if (!isAuthenticated || authLoading) return;
+        let live = true;
+        getMailSettings()
+            .then((state) => live && setIsMailAdmin(state !== null))
+            .catch(() => live && setIsMailAdmin(false));
+        return () => {
+            live = false;
+        };
+    }, [isAuthenticated, authLoading]);
     const visibleTabs = useMemo(
-        () =>
-            TABS.filter(
+        () => [
+            ...TABS.filter(
                 (tab) => !(hidePrivacyData && tab.id === "privacy-data"),
             ),
-        [hidePrivacyData],
+            ...(isMailAdmin ? [MAIL_TAB] : []),
+        ],
+        [hidePrivacyData, isMailAdmin],
     );
     // Search only what is listed: an entry on a hidden tab would open a page
     // the person is not offered.

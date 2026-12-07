@@ -4667,3 +4667,69 @@ export async function deletePlaybook(playbookId: string): Promise<void> {
         method: "DELETE",
     });
 }
+
+// ---------------------------------------------------------------------------
+// Settings → Mail (B5, MERCURY): the installation's outgoing SMTP server.
+// Instance admins only; the backend answers 404 to everyone else.
+
+export type MailSecurity = "starttls" | "tls";
+
+export type MailSettings = {
+    host: string;
+    port: number;
+    security: MailSecurity;
+    username: string;
+    fromAddress: string;
+    fromName: string;
+    passwordSet: boolean;
+    updatedBy: string;
+    updatedAt: string;
+};
+
+export type MailSettingsState = {
+    settings: MailSettings | null;
+    relayEnabled: boolean;
+    fallback: string | null;
+    adminEmail: string;
+};
+
+export type MailSettingsUpdate = {
+    host: string;
+    port: number;
+    security: MailSecurity;
+    username: string;
+    password?: string;
+    clearPassword?: boolean;
+    fromAddress: string;
+    fromName: string;
+};
+
+/** The mail settings, or null when this user is not an instance admin. */
+export async function getMailSettings(): Promise<MailSettingsState | null> {
+    try {
+        return await apiRequest<MailSettingsState>("settings.mail", "/admin/mail");
+    } catch (error) {
+        if (error instanceof MikeApiError && error.status === 404) return null;
+        throw error;
+    }
+}
+
+export function saveMailSettings(update: MailSettingsUpdate) {
+    return apiRequest<MailSettingsState>("settings.mail", "/admin/mail", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(update),
+    });
+}
+
+export function clearMailSettings() {
+    return apiRequest<void>("settings.mail", "/admin/mail", { method: "DELETE" });
+}
+
+export function sendMailTest() {
+    return apiRequest<{ sentTo: string; accepted: number; response: string }>(
+        "settings.mail",
+        "/admin/mail/test",
+        { method: "POST" },
+    );
+}
