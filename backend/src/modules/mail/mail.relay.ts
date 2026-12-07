@@ -15,6 +15,7 @@
 // as with Mailpit), and accepts connections only from MAIL_RELAY_ALLOWED_HOSTS
 // (the auth container). A forwarding failure is answered with 451, so GoTrue
 // reports the failure instead of the user waiting for mail that never left.
+import crypto from "node:crypto";
 import dns from "node:dns/promises";
 import { isIP } from "node:net";
 import nodemailer from "nodemailer";
@@ -77,7 +78,9 @@ export function formatMailbox(name: string, address: string): string {
 
 /**
  * Replace the From (and any Sender) header of a raw RFC 5322 message,
- * including folded continuation lines; the body is untouched.
+ * including folded continuation lines; the body is untouched. GoTrue's
+ * messages carry no Message-ID, which large providers reject, so one is
+ * added (on the sender's domain) when absent.
  */
 export function rewriteFrom(raw: Buffer, mailbox: string): Buffer {
     const text = raw.toString("latin1");
@@ -97,8 +100,13 @@ export function rewriteFrom(raw: Buffer, mailbox: string): Buffer {
         dropping = /^(from|sender)\s*:/i.test(line);
         if (!dropping) kept.push(line);
     }
+    const extra: string[] = [];
+    if (!kept.some((line) => /^message-id\s*:/i.test(line))) {
+        const domain = /@([^>\s]+)>?\s*$/.exec(mailbox)?.[1] ?? "mike.invalid";
+        extra.push(`Message-ID: <${crypto.randomUUID()}@${domain}>`);
+    }
     return Buffer.from(
-        [`From: ${mailbox}`, ...kept].join(eol) + rest,
+        [`From: ${mailbox}`, ...extra, ...kept].join(eol) + rest,
         "latin1",
     );
 }
@@ -107,12 +115,12 @@ function normalizeAddress(address: string): string {
     return address.startsWith("::ffff:") ? address.slice(7) : address;
 }
 
-async function allowedPeers(): Promise<Set<string> | null> {
+// Unset or empty allows nobody: the relay never runs open (roaster r8).
+async function allowedPeers(): Promise<Set<string>> {
     const hosts = (process.env.MAIL_RELAY_ALLOWED_HOSTS ?? "")
         .split(",")
         .map((value) => value.trim())
         .filter(Boolean);
-    if (hosts.length === 0) return null;
     const allowed = new Set<string>();
     for (const host of hosts) {
         if (isIP(host)) {
@@ -184,11 +192,13 @@ export function createMailRelay(): SMTPServer {
         authOptional: true,
         size: MAX_MESSAGE_BYTES,
         logger: false,
+        // A forward in flight must not hold shutdown past the process deadline.
+        closeTimeout: 5_000,
         onConnect(session, callback) {
             allowedPeers()
                 .then((allowed) => {
                     const peer = normalizeAddress(session.remoteAddress);
-                    if (allowed && !allowed.has(peer)) {
+                    if (!allowed.has(peer)) {
                         console.warn(`[mail-relay] refused connection from ${peer}`);
                         return callback(smtpError("Relay not permitted", 554));
                     }
@@ -203,11 +213,19 @@ export function createMailRelay(): SMTPServer {
             callback();
         },
         onData(stream, session, callback) {
+            // `size` only flags an oversized message; stop buffering it (roaster r8).
             const chunks: Buffer[] = [];
-            stream.on("data", (chunk: Buffer) => chunks.push(chunk));
+            let bytes = 0;
+            stream.on("data", (chunk: Buffer) => {
+                bytes += chunk.length;
+                if (bytes <= MAX_MESSAGE_BYTES) chunks.push(chunk);
+            });
             stream.on("error", (err) => callback(err));
             stream.on("end", () => {
-                if ((stream as { sizeExceeded?: boolean }).sizeExceeded) {
+                if (
+                    bytes > MAX_MESSAGE_BYTES ||
+                    (stream as { sizeExceeded?: boolean }).sizeExceeded
+                ) {
                     return callback(smtpError("Message too large", 552));
                 }
                 const envelope = envelopeOf(session);
@@ -233,12 +251,26 @@ export function createMailRelay(): SMTPServer {
     return server;
 }
 
+let relayListening = false;
+
+/** True only while the relay actually holds its port (Settings → Mail shows it). */
+export function isMailRelayListening(): boolean {
+    return relayListening;
+}
+
 /** Starts the relay when MAIL_RELAY_PORT is set; returns null otherwise. */
 export function startMailRelay(): SMTPServer | null {
     const port = Number(process.env.MAIL_RELAY_PORT);
     if (!Number.isInteger(port) || port <= 0) return null;
     const server = createMailRelay();
+    server.on("error", () => {
+        relayListening = false;
+    });
+    server.on("close", () => {
+        relayListening = false;
+    });
     server.listen(port, () => {
+        relayListening = true;
         console.log(`Mail relay listening on port ${port}`);
     });
     return server;

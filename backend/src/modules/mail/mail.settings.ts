@@ -11,6 +11,7 @@
 // to the local catcher (Mailpit), exactly as before this feature existed.
 import crypto from "node:crypto";
 import { promises as fs } from "node:fs";
+import { isIP } from "node:net";
 import path from "node:path";
 import { z } from "zod";
 
@@ -55,14 +56,34 @@ export function mailSettingsPath(): string {
 const noLineBreaks = (value: string) => !/[\r\n]/.test(value);
 const HOSTNAME =
     /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i;
+// Submission and relay ports only, so the test button cannot probe other services (roaster r8).
+export const MAIL_PORTS = [25, 465, 587, 2525] as const;
+
+/**
+ * A public mail host: a dotted name, never an IP literal, a single label (a
+ * Compose service such as `postgres`) or a local suffix. Admin-only, but the
+ * test button reports connection results, so internal hosts stay out of reach.
+ */
+export function isAllowedMailHost(host: string): boolean {
+    const h = host.toLowerCase();
+    if (!HOSTNAME.test(h) || isIP(h)) return false;
+    if (!h.includes(".")) return false;
+    return !/\.(local|localhost|internal|lan|home|arpa)$/.test(h);
+}
 
 export const mailSettingsInput = z
     .object({
         host: z
             .string()
             .trim()
-            .refine((v) => HOSTNAME.test(v), "Enter a host name such as mail.example.com."),
-        port: z.coerce.number().int().min(1).max(65535),
+            .refine(isAllowedMailHost, "Enter a public host name such as mail.example.com."),
+        port: z.coerce
+            .number()
+            .int()
+            .refine(
+                (v) => (MAIL_PORTS as readonly number[]).includes(v),
+                `Use port ${MAIL_PORTS.join(", ")}.`,
+            ),
         security: z.enum(["starttls", "tls"]),
         username: z.string().trim().max(320).refine(noLineBreaks).default(""),
         // Omitted or empty: keep the saved password. clearPassword removes it.
@@ -157,7 +178,13 @@ export async function loadMailSettings(): Promise<StoredMailSettings | null> {
         if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
         throw err;
     }
-    const parsed = storedShape.safeParse(JSON.parse(text));
+    let json: unknown;
+    try {
+        json = JSON.parse(text);
+    } catch {
+        json = null;
+    }
+    const parsed = storedShape.safeParse(json);
     if (!parsed.success) {
         throw new MailSettingsError(
             "The saved mail settings are unreadable; save them again in Settings → Mail.",
@@ -178,15 +205,33 @@ export async function saveMailSettings(
     updatedBy: string,
 ): Promise<StoredMailSettings> {
     const previous = await loadMailSettings().catch(() => null);
+    const host = input.host.toLowerCase();
     let password: SealedSecret | null = previous?.password ?? null;
+    // A saved password is only ever sent to the host and user it was entered
+    // for: moving it elsewhere needs the password typed again (roaster r8).
+    if (
+        password &&
+        !input.password &&
+        !input.clearPassword &&
+        input.username &&
+        (previous?.host !== host || previous?.username !== input.username)
+    ) {
+        throw new MailSettingsError(
+            "Enter the password again: the host or username changed.",
+        );
+    }
     if (input.clearPassword) password = null;
     if (input.password) password = sealSecret(input.password);
-    if (password && !input.username) {
-        throw new MailSettingsError("A password needs a username.");
+    // No username: no authentication, so nothing to keep.
+    if (!input.username) {
+        if (input.password) {
+            throw new MailSettingsError("A password needs a username.");
+        }
+        password = null;
     }
     const next: StoredMailSettings = {
         version: 1,
-        host: input.host.toLowerCase(),
+        host,
         port: input.port,
         security: input.security,
         username: input.username,

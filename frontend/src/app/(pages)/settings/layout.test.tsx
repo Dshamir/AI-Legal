@@ -144,6 +144,7 @@ describe("SettingsLayout", () => {
     it("lists Mail only for an instance admin (B5)", async () => {
         vi.mocked(getMailSettings).mockResolvedValue({
             settings: null,
+            settingsError: null,
             relayEnabled: true,
             fallback: "mailpit:1025",
             adminEmail: "admin@example.com",

@@ -167,7 +167,10 @@ export default function MailSettingsPage() {
     }
 
     const saved = state?.settings ?? null;
-    const usingCatcher = !saved;
+    const damaged = state?.settingsError ?? null;
+    const usingCatcher = !saved && !damaged;
+    // Send test uses what is saved, so it waits until the edits are saved.
+    const dirty = JSON.stringify(form) !== JSON.stringify(formFrom(state));
 
     return (
         <div className="space-y-8">
@@ -177,14 +180,18 @@ export default function MailSettingsPage() {
                     <SettingsRow>
                         <div className="min-w-0 space-y-1">
                             <SettingsLabel>
-                                {usingCatcher
-                                    ? "Built-in catcher (mail does not leave this server)"
-                                    : `${saved.host}:${saved.port} (${saved.security === "tls" ? "TLS" : "STARTTLS"})`}
+                                {damaged
+                                    ? "Saved settings are unreadable"
+                                    : !saved
+                                      ? "Built-in catcher (mail does not leave this server)"
+                                      : `${saved.host}:${saved.port} (${saved.security === "tls" ? "TLS" : "STARTTLS"})`}
                             </SettingsLabel>
                             <SettingsDescription>
-                                {usingCatcher
+                                {damaged
+                                    ? `${damaged} Until then no mail is sent: sign-up and password-reset requests fail.`
+                                    : !saved
                                     ? `Sign-up confirmations, password resets and invitations are held by ${state?.fallback ?? "the local catcher"} and never delivered. Save an SMTP server below to deliver them.`
-                                    : `Sent as ${saved.fromName ? `${saved.fromName} <${saved.fromAddress}>` : saved.fromAddress}. Last changed by ${saved.updatedBy} on ${new Date(saved.updatedAt).toLocaleString()}.`}
+                                      : `Sent as ${saved.fromName ? `${saved.fromName} <${saved.fromAddress}>` : saved.fromAddress}. Last changed by ${saved.updatedBy} on ${new Date(saved.updatedAt).toLocaleString()}.`}
                             </SettingsDescription>
                             {state && !state.relayEnabled && (
                                 <p className="text-xs text-amber-700">
@@ -192,8 +199,15 @@ export default function MailSettingsPage() {
                                 </p>
                             )}
                         </div>
-                        {!usingCatcher && (
-                            <PillButtonUI tone="white" size="sm" loading={busy === "test"} disabled={busy !== null} onClick={test}>
+                        {saved && (
+                            <PillButtonUI
+                                tone="white"
+                                size="sm"
+                                loading={busy === "test"}
+                                disabled={busy !== null || dirty}
+                                title={dirty ? "Save your changes first: the test uses the saved settings." : undefined}
+                                onClick={test}
+                            >
                                 Send test to {state?.adminEmail}
                             </PillButtonUI>
                         )}
@@ -216,7 +230,7 @@ export default function MailSettingsPage() {
                         </Field>
                         <div className="grid grid-cols-2 gap-3">
                             <Field label="Port">
-                                <SettingsTextInput required inputMode="numeric" pattern="[0-9]*" value={form.port} onChange={(e) => set("port", e.target.value)} />
+                                <SettingsTextInput required inputMode="numeric" pattern="25|465|587|2525" title="25, 465, 587 or 2525" value={form.port} onChange={(e) => set("port", e.target.value)} />
                             </Field>
                             <Field label="Security">
                                 <select
@@ -237,7 +251,14 @@ export default function MailSettingsPage() {
                         <Field label="Username">
                             <SettingsTextInput value={form.username} autoComplete="off" onChange={(e) => set("username", e.target.value)} />
                         </Field>
-                        <Field label="Password" hint={saved?.passwordSet ? "A password is saved. Leave blank to keep it." : "Stored encrypted. Never shown again."}>
+                        <Field
+                            label="Password"
+                            hint={
+                                saved?.passwordSet
+                                    ? "A password is saved. Leave blank to keep it; a new host or username needs it typed again. Clear the username to remove it."
+                                    : "Stored encrypted. Never shown again."
+                            }
+                        >
                             <SettingsTextInput type="password" value={form.password} autoComplete="new-password" placeholder={saved?.passwordSet ? "••••••••" : ""} onChange={(e) => set("password", e.target.value)} />
                         </Field>
                         <Field label="Sender address" hint="Use an address this server is allowed to send for, or mail may be rejected as spam.">

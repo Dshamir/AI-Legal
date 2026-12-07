@@ -187,10 +187,12 @@ const shutdown = createShutdown({
     shuttingDown = true;
   },
   closeServer: async () => {
-    await new Promise<void>((resolve) =>
-      mailRelay ? mailRelay.close(() => resolve()) : resolve(),
-    );
-    await closeHttpServer(server);
+    await Promise.all([
+      new Promise<void>((resolve) =>
+        mailRelay ? mailRelay.close(() => resolve()) : resolve(),
+      ),
+      closeHttpServer(server),
+    ]);
   },
   stopBackgroundWork,
 });

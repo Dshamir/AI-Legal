@@ -7,6 +7,7 @@ import { SMTPServer } from "smtp-server";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
     MailSettingsError,
+    type MailSettingsInput,
     clearMailSettings,
     isInstanceAdmin,
     loadMailSettings,
@@ -39,7 +40,8 @@ beforeEach(() => {
     process.env.MAIL_SETTINGS_PATH = path.join(dir, "sub", "settings.json");
     process.env.USER_API_KEYS_ENCRYPTION_SECRET = "a".repeat(64);
     delete process.env.MAIL_RELAY_FALLBACK;
-    delete process.env.MAIL_RELAY_ALLOWED_HOSTS;
+    // The relay fails closed; tests connect from loopback.
+    process.env.MAIL_RELAY_ALLOWED_HOSTS = "127.0.0.1";
 });
 
 afterEach(() => {
@@ -74,7 +76,13 @@ describe("mail settings", () => {
         for (const bad of [
             { ...VALID, host: "mail example.com" },
             { ...VALID, host: "-bad.example.com" },
+            { ...VALID, host: "postgres" },
+            { ...VALID, host: "localhost" },
+            { ...VALID, host: "127.0.0.1" },
+            { ...VALID, host: "169.254.169.254" },
+            { ...VALID, host: "relay.internal" },
             { ...VALID, port: 0 },
+            { ...VALID, port: 5432 },
             { ...VALID, security: "none" },
             { ...VALID, fromAddress: "not-an-address" },
             { ...VALID, fromName: "Mike\r\nBcc: x@example.com" },
@@ -116,6 +124,30 @@ describe("mail settings", () => {
         expect(await loadMailSettings()).toBeNull();
     });
 
+    it("never moves a saved password to another host or user without re-entry", async () => {
+        await saveMailSettings(mailSettingsInput.parse(VALID), "admin@example.com");
+        const { password: _omit, ...noPassword } = VALID;
+        for (const change of [{ host: "evil.example.net" }, { username: "other@example.com" }]) {
+            await expect(
+                saveMailSettings(mailSettingsInput.parse({ ...noPassword, ...change }), "admin@example.com"),
+            ).rejects.toThrow(/Enter the password again/);
+        }
+        await saveMailSettings(
+            mailSettingsInput.parse({ ...VALID, host: "smtp.example.net", password: "new-pass" }),
+            "admin@example.com",
+        );
+        const moved = await loadMailSettings();
+        expect(moved?.host).toBe("smtp.example.net");
+        expect(moved?.password && openSecret(moved.password)).toBe("new-pass");
+    });
+
+    it("drops the saved password when the username is cleared", async () => {
+        await saveMailSettings(mailSettingsInput.parse(VALID), "admin@example.com");
+        const { password: _omit, ...noPassword } = VALID;
+        await saveMailSettings(mailSettingsInput.parse({ ...noPassword, username: "" }), "admin@example.com");
+        expect((await loadMailSettings())?.password).toBeNull();
+    });
+
     it("refuses a password without a username", async () => {
         await expect(
             saveMailSettings(
@@ -127,8 +159,10 @@ describe("mail settings", () => {
 
     it("reports a damaged file instead of silently falling back", async () => {
         await saveMailSettings(mailSettingsInput.parse(VALID), "admin@example.com");
-        writeFileSync(process.env.MAIL_SETTINGS_PATH as string, '{"version":1}');
-        await expect(loadMailSettings()).rejects.toThrow(MailSettingsError);
+        for (const damaged of ['{"version":1}', "", "not json"]) {
+            writeFileSync(process.env.MAIL_SETTINGS_PATH as string, damaged);
+            await expect(loadMailSettings()).rejects.toThrow(MailSettingsError);
+        }
     });
 
     it("recognises instance admins case-insensitively and nobody when unset", () => {
@@ -159,17 +193,16 @@ describe("message rewriting", () => {
         );
         const out = rewriteFrom(raw, formatMailbox("Mike", "mike@example.com")).toString();
         const [head, body] = out.split("\r\n\r\n");
-        expect(head.split("\r\n")).toEqual([
-            'From: "Mike" <mike@example.com>',
-            "To: user@example.com",
-            "Subject: Reset your password",
-        ]);
+        const lines = head.split("\r\n");
+        expect(lines[0]).toBe('From: "Mike" <mike@example.com>');
+        expect(lines[1]).toMatch(/^Message-ID: <[0-9a-f-]{36}@example\.com>$/);
+        expect(lines.slice(2)).toEqual(["To: user@example.com", "Subject: Reset your password"]);
         expect(body).toBe("From: this body line stays\r\n");
     });
 
     it("handles bare-LF messages and encodes non-ASCII names", () => {
-        const out = rewriteFrom(Buffer.from("From: a@b.c\nSubject: x\n\nbody"), "<m@e.com>");
-        expect(out.toString()).toBe("From: <m@e.com>\nSubject: x\n\nbody");
+        const out = rewriteFrom(Buffer.from("From: a@b.c\nMessage-Id: <x@y>\nSubject: x\n\nbody"), "<m@e.com>");
+        expect(out.toString()).toBe("From: <m@e.com>\nMessage-Id: <x@y>\nSubject: x\n\nbody");
         expect(formatMailbox('Ma"ke', "m@e.com")).toBe('"Ma\\"ke" <m@e.com>');
         expect(formatMailbox("Michaël", "m@e.com")).toMatch(/^=\?UTF-8\?B\?[A-Za-z0-9+/=]+\?= <m@e\.com>$/);
     });
@@ -242,6 +275,10 @@ function sendThroughRelay(port: number) {
     });
 }
 
+function direct(overrides: Partial<MailSettingsInput>): MailSettingsInput {
+    return { ...VALID, ...overrides };
+}
+
 const servers: SMTPServer[] = [];
 afterAll(async () => {
     await Promise.all(servers.map((s) => new Promise<void>((r) => s.close(() => r()))));
@@ -266,10 +303,8 @@ describe("mail relay", () => {
         const target = sink({ requireAuth: true });
         servers.push(target.server);
         const port = await listen(target.server);
-        await saveMailSettings(
-            mailSettingsInput.parse({ ...VALID, host: "localhost", port }),
-            "admin@example.com",
-        );
+        // Straight to the store: validation refuses loopback hosts on purpose.
+        await saveMailSettings(direct({ host: "localhost", port }), "admin@example.com");
         const relay = createMailRelay();
         servers.push(relay);
         await sendThroughRelay(await listen(relay));
@@ -279,22 +314,36 @@ describe("mail relay", () => {
         expect(got.data).toMatch(/^From: "Mike" <mike@example\.com>\r?$/m);
         expect(got.data).not.toMatch(/admin@mike\.local/);
         expect(got.data).toMatch(/Follow this link/);
+        // The client already set one (as nodemailer does); the relay keeps it, never adds a second.
+        expect(got.data.match(/^message-id:/gim)).toHaveLength(1);
     });
 
     it("answers 451 when the saved server cannot be reached, so GoTrue reports failure", async () => {
-        await saveMailSettings(
-            mailSettingsInput.parse({ ...VALID, host: "localhost", port: 1 }),
-            "admin@example.com",
-        );
+        await saveMailSettings(direct({ host: "localhost", port: 1 }), "admin@example.com");
         const relay = createMailRelay();
         servers.push(relay);
         await expect(sendThroughRelay(await listen(relay))).rejects.toMatchObject({ responseCode: 451 });
     });
 
-    it("refuses connections from hosts outside MAIL_RELAY_ALLOWED_HOSTS", async () => {
-        process.env.MAIL_RELAY_ALLOWED_HOSTS = "203.0.113.9";
+    it("refuses connections from hosts outside MAIL_RELAY_ALLOWED_HOSTS, and everyone when unset", async () => {
+        for (const allowed of ["203.0.113.9", ""]) {
+            process.env.MAIL_RELAY_ALLOWED_HOSTS = allowed;
+            const relay = createMailRelay();
+            servers.push(relay);
+            await expect(sendThroughRelay(await listen(relay))).rejects.toMatchObject({ responseCode: 554 });
+        }
+    });
+
+    it("refuses an oversized message with 552 and forwards nothing", async () => {
+        const target = sink({ requireAuth: false });
+        servers.push(target.server);
+        process.env.MAIL_RELAY_FALLBACK = `127.0.0.1:${await listen(target.server)}`;
         const relay = createMailRelay();
         servers.push(relay);
-        await expect(sendThroughRelay(await listen(relay))).rejects.toMatchObject({ responseCode: 554 });
+        const client = nodemailer.createTransport({ host: "127.0.0.1", port: await listen(relay), secure: false, ignoreTLS: true });
+        await expect(
+            client.sendMail({ from: "a@mike.local", to: "u@example.com", text: "x".repeat(3 * 1024 * 1024) }),
+        ).rejects.toMatchObject({ responseCode: 552 });
+        expect(target.received).toHaveLength(0);
     });
 });

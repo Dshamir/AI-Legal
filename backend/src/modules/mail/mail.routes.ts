@@ -19,7 +19,11 @@ import {
     publicMailSettings,
     saveMailSettings,
 } from "./mail.settings";
-import { fallbackTransportOptions, sendTestMail } from "./mail.relay";
+import {
+    fallbackTransportOptions,
+    isMailRelayListening,
+    sendTestMail,
+} from "./mail.relay";
 
 export const mailAdminRouter = Router();
 
@@ -40,15 +44,25 @@ mailAdminRouter.use(requireAuth, requireMfaIfEnrolled, requireInstanceAdmin);
 function relayStatus() {
     const fallback = fallbackTransportOptions();
     return {
-        relayEnabled: Number(process.env.MAIL_RELAY_PORT) > 0,
+        relayEnabled: isMailRelayListening(),
         fallback: fallback ? `${fallback.host}:${fallback.port}` : null,
     };
 }
 
+// A damaged file is a state to show the admin, not a 500 that hides the
+// page: while it is there, the relay answers 451 to every message.
 async function currentState(res: Response) {
-    const settings = await loadMailSettings();
+    let settings = null;
+    let settingsError: string | null = null;
+    try {
+        settings = await loadMailSettings();
+    } catch (err) {
+        if (!(err instanceof MailSettingsError)) throw err;
+        settingsError = err.message;
+    }
     return {
         settings: settings ? publicMailSettings(settings) : null,
+        settingsError,
         ...relayStatus(),
         adminEmail: res.locals.userEmail as string,
     };
@@ -67,11 +81,7 @@ mailAdminRouter.get(
     "/",
     asyncRoute(async (_req, res) => {
         setOperation("settings.mail");
-        try {
-            res.json(await currentState(res));
-        } catch (err) {
-            if (!sendSettingsError(res, err)) throw err;
-        }
+        res.json(await currentState(res));
     }),
 );
 
@@ -138,8 +148,9 @@ mailAdminRouter.post(
             if (sendSettingsError(res, err)) return;
             // The server's own answer (bad login, TLS, refused) is what an
             // admin needs to fix the settings; nodemailer never includes the
-            // password in it.
-            res.status(502).json({
+            // password in it. 422, not 5xx: the frontend shows 4xx details
+            // and replaces 5xx ones with a generic line (roaster r8).
+            res.status(422).json({
                 code: "mail_send_failed",
                 detail: `The mail server did not accept the message: ${(err as Error).message.slice(0, 300)}`,
             });

@@ -4688,6 +4688,8 @@ export type MailSettings = {
 
 export type MailSettingsState = {
     settings: MailSettings | null;
+    /** Set when the saved file is damaged: mail fails (451) until saved again or removed. */
+    settingsError: string | null;
     relayEnabled: boolean;
     fallback: string | null;
     adminEmail: string;
