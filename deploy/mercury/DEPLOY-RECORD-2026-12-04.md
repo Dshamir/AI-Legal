@@ -83,6 +83,7 @@ Database after init: 77 public tables, 166 rows in `schema_migrations`, 2 users,
 ## Rollback tags
 
 - `rollback-pre-v2` → `cb3925de` (v1 tree, pushed with the record PR)
+- `mike-backend:rollback-2.1.0-b19` → `5990ba27`, `mike-frontend:rollback-2.1.0-b19` → `1fba1f8a`: the images live before B5 (tagged 2026-12-07 02:0xZ). Roll back: tag them `:mercury`, check out `41cc783c`, `./ailegal.sh up`, force-recreate the edge.
 - v1 runtime: containers stopped not removed; volumes `ailegal_pg-data`, `ailegal_minio-data`, `ailegal_redis-data` intact.
 
 ## Version ledger
@@ -98,6 +99,8 @@ Database after init: 77 public tables, 166 rows in `schema_migrations`, 2 users,
 | 2026-12-06 21:34Z | **upstream v2.1.0** (U6) + smoke account (C4), nightly backup (C5), working restore (B15), edge Host port (B16) | `d04f7fba` (images `mike-backend:mercury` / `mike-frontend:mercury`) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
 | 2026-12-06 23:22Z | + Anthropic key (A3); backend recreated on the same image | `f0a2361c` (image `5990ba27`) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
 | 2026-12-06 23:25Z | + B18 guard (edge comment, rate-limit smoke check); edge recreated | `e340958e` | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
+| 2026-12-07 01:59Z | + B19 GoTrue rate-limit header (CF-Connecting-IP); auth recreated | `41cc783c` (images unchanged) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
+| 2026-12-07 02:23Z | + B19 /64 key at the edge (roaster r8), B5 Settings → Mail + SMTP relay; backend, frontend, auth, edge recreated | `8a8ddbea` (images backend `f42dc010`, frontend `baf444e0`) | ailegalv2 @ 8716 | MERCURY-Mike-AI-Leagl-DEC03 |
 
 ## ALL REC round 3 — 2026-12-06 02:32–02:40Z
 
@@ -282,4 +285,58 @@ Google AI (G2): the Drive OAuth client grants only Drive scopes, so it cannot gi
 - Vertex AI, through `GOOGLE_VERTEX_CREDENTIALS_JSON` (a service-account key) plus `GOOGLE_VERTEX_LOCATION`.
 
 Either can come from project `sif-drive-cartographer`. `gcloud` is not installed on MERCURY, so the Admiral creates the credential.
+
+## Round 11 — ALL REC: B19 and B5, 2026-12-07 01:55–02:40Z
+
+ALL REC accepted B5 PROCEED, the B5 admin (`dshamir@blucap.ca`, confirmed account) and B19 GO with staging first. G2 is a 🔒 item and was not acted on.
+
+### B19: GoTrue per-client limits (PR #25)
+
+GoTrue v2.189.0's source (`internal/api/middleware.go`, `performRateLimitingWithHeader`) applies its per-address limits only when `GOTRUE_RATE_LIMIT_HEADER` is set. They cover `/token`, `/recover`, `/verify`, `/otp` and MFA, and they key on the header's exact first value. The header was unset, so password guesses sent straight to `/auth/v1/token` were never throttled. That is worse than recorded in r7, which said only that "it cannot see the client". The app's own routes (`/api/auth/login`, signup, password reset, MFA verify) already had the backend's per-client limiters.
+
+- **First commit:** `CF-Connecting-IP`. The new smoke check failed on production before the change (no 429 in 40 bad logins), then passed in staging and production (429 at try 31, exactly the burst of 30).
+- **Roaster r8:** a full IPv6 /128 lets anyone with a /64 take a fresh burst per address. Cure: the edge maps `CF-Connecting-IP` to `X-Mike-Ratelimit-Key`. IPv4 passes as-is; IPv6 is cut to its /64, with compressed forms zero-padded and the rare rest falling to a coarser prefix. It is set at server level, so a client copy never reaches GoTrue.
+- **Calibration:** the mapping was checked in a disposable nginx against 12 inputs. The rewritten smoke check failed on the first commit's configuration ("did not limit …:ffff::2, same /64").
+- **Public path:** a tunnelled request logs no "missing header" warning, so the key arrives. A local request with a forged `X-Mike-Ratelimit-Key` logs one, so the client copy is stripped.
+
+### B5: Settings → Mail (PR #26)
+
+GoTrue reads SMTP settings once, at start. It now sends to a relay in the backend (`backend:2525`). For each message, the relay forwards with the SMTP server saved in Settings → Mail, or to Mailpit when none is saved; GoTrue still builds the messages and links.
+
+- **Design change from the plan:** an SMTP relay replaced the send-email hook, so GoTrue's templates and links are not re-implemented.
+- **Storage:** settings live in a file on the `mail_config` volume, not in Postgres. That avoids changing `schema.sql`, the manifest and the ledger, which upstream rewrites.
+- **Staging (`ailegalv2stg`):** 17/17, plus:
+  - GoTrue recovery mail → relay → Mailpit;
+  - bad host/port 400;
+  - password not echoed, and not stored in plain text;
+  - host or user change without the password refused;
+  - test send 422 `ENOTFOUND` (a `.test` host, so nothing could leave);
+  - GoTrue 500 and relay 451 while the saved server is unreachable;
+  - damaged-file state;
+  - DELETE returns to the catcher;
+  - non-admin 404 on GET, PUT, DELETE and POST.
+- **Production:** the settings volume is empty, so mail still goes to Mailpit. The first real outbound mail will be the Admiral's own **Send test**.
+
+### Roaster r8 (independent, read-only) and cures
+
+| # | Finding | Verdict | Cure |
+|---|---|---|---|
+| 1 | Saved SMTP password follows a host change (could be sent to a new host) | held | Host or user change needs the password re-entered; clearing the username drops it |
+| 2 | IPv6 /128 key gives every address its own GoTrue bucket | held | Edge `/64` key header (above) |
+| 3 | Backend → GoTrue calls carry no client key; "MFA verify only has the general limiter" | refuted in part | `authMfaLimiter` (20 per 15 min) covers `/auth/mfa/verify` and `challenge-and-verify`; login, signup and reset have their own limiters. No change |
+| 4 | 502 test-send detail replaced by a generic line in the UI | held | 422 `mail_send_failed` |
+| 5 | Damaged file → 500, Mail tab hidden | held | `settingsError` state with 200; page explains it and offers removal |
+| n | Host/port probe via test send; unbounded buffering past 2 MB; open allowlist when unset; no Message-ID (confirmed: GoTrue sends none, Mailpit was adding it); serial shutdown; relayEnabled ignored a failed listen; smoke `$b` and 429 body unchecked | held | Public dotted host + ports 25/465/587/2525; stop buffering; fail closed; add Message-ID; parallel close, 5 s; real listening flag; smoke requires 400 and `over_request_rate_limit` |
+
+Found during the round, also cured: my relay smoke check sent `QUIT` before the greeting (`421 You talk too soon` in staging); it now waits. The full frontend suite caught `/admin/mail` missing from the Sentry route vocabulary; both mirrored `sentryPrivacy.ts` copies were updated.
+
+| # | Time (Z) | Write | Undo |
+|---|---|---|---|
+| PW51 | 01:58–02:22 | Staging project `ailegalv2stg` (scratch worktree, `.env` copies, latest dump restored), several runs; `down -v` (only `ailegalv2stg_*` volumes), copies shredded, worktree removed | none needed |
+| PW52 | 01:59:10 | Production auth recreated with `GOTRUE_RATE_LIMIT_HEADER=CF-Connecting-IP` | check out `fix/b18-edge-forwarding`, `up --no-deps auth` |
+| PW53 | 02:0x | Image tags `mike-{backend,frontend}:rollback-2.1.0-b19` on the images then live | `docker rmi` the tags |
+| PW54 | 02:0x | `MIKE_ADMIN_EMAILS=dshamir@blucap.ca` appended to `.env` (not a secret) | delete the line |
+| PW55 | 02:23:47 | `db:backup` → `backups/mike-v2-20261207T022347Z.sql.gz` (468K) | delete the file |
+| PW56 | 02:23:57 | Production `up` on `8a8ddbea`: backend and frontend on the new images, auth with the relay and `X-Mike-Ratelimit-Key`, edge force-recreated; new volume `ailegalv2_mail_config` (empty) | rollback tags above; `docker volume rm ailegalv2_mail_config` |
+| PW57 | 02:2x | Probes: smoke 17/17 (each run spends one TEST-NET IPv6 /64's `/token` burst); one public and one local bad login; smoke account GET `/api/admin/mail` → 404 | none needed |
 

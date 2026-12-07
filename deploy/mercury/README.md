@@ -145,6 +145,22 @@ upstream's published images lack the fork's dependency pins and are never pulled
 `db-init` applies pending files from `backend/migrations/` and records them in
 `public.schema_migrations`.
 
+## Outgoing mail: Settings → Mail (B5)
+
+GoTrue sends every message (sign-up confirmation, password reset, invitation, email change) to a relay inside the backend (`GOTRUE_SMTP_HOST=backend`, port 2525). The relay forwards each message using whatever **Settings → Mail** holds at that moment:
+
+| Saved in Settings → Mail | Where mail goes |
+|---|---|
+| nothing (default) | Mailpit, inside the Compose network; nothing is delivered |
+| host, port, STARTTLS or TLS, username, password, sender | that server; `From` is rewritten to the saved sender |
+
+- **Who can change it:** instance admins listed in `.env` as `MIKE_ADMIN_EMAILS` (comma-separated; confirmed emails only). Everyone else gets 404 and sees no Mail tab.
+- **Where it is stored:** `/var/lib/mike-mail/settings.json` on the `ailegalv2_mail_config` volume, mode 600. The password is AES-256-GCM sealed under `USER_API_KEYS_ENCRYPTION_SECRET`. The file is not in the nightly database dump; if the volume is lost, mail falls back to Mailpit until an admin saves the settings again. Rotating `USER_API_KEYS_ENCRYPTION_SECRET` makes the saved password unreadable: re-enter it.
+- **Testing:** *Send test to <your address>* sends one message to the signed-in admin only. The first real outbound mail is always this button, pressed by the Admiral.
+- **Failure:** if the saved server refuses or is unreachable, the relay answers GoTrue with 451, and GoTrue reports the failure to the user. Mail is never silently diverted to Mailpit while a server is saved. *Remove and use the catcher* goes back to Mailpit.
+- **Relay boundaries:** never published; offers no AUTH or STARTTLS (GoTrue sends no credentials, as with Mailpit); accepts connections only from `MAIL_RELAY_ALLOWED_HOSTS` (`auth`); 2 MB and 10 recipients per message. `ailegal.sh smoke` checks that it greets `auth` and refuses `edge` (no message sent).
+- **Logs:** `docker logs ailegalv2-backend-1 | grep mail-relay`: one line per message (`sent via settings (host)` or `via fallback`), with recipient counts only.
+
 ## Known gaps
 
 - **Google Drive connector** (G1): the OAuth client lives in `.env` (`GOOGLE_DRIVE_OAUTH_CLIENT_ID/SECRET`); users connect in Settings → Connectors. The scope is `drive.file` and the Picker is off (no `GOOGLE_DRIVE_PICKER_API_KEY`), so Mike sees only the Drive files it creates. If the Picker is ever enabled, that key must be a browser API key (`AIza…`), because it is sent to the browser. Never put the OAuth JSON there.
@@ -158,7 +174,8 @@ upstream's published images lack the fork's dependency pins and are never pulled
   never appends to it (B18, roaster r7). Tunnelled requests arrive from the Docker bridge gateway, so
   appending would put every visitor in one rate-limit bucket. `smoke` checks `/api/projects` and `/health`.
   The `/` route also sends `Host: frontend:3000`, which nothing reads.
-- **No outbound SMTP.** Mailpit catches auth mail inside the network; nobody receives it by email.
+- **Outbound mail is off until an admin saves a server** in Settings → Mail (B5, see below). Until then Mailpit catches auth mail inside the network.
+- **GoTrue rate limits** key on `X-Mike-Ratelimit-Key`, which the edge derives from `CF-Connecting-IP` (IPv6 cut to /64) and always overwrites (B19). Local probes without `CF-Connecting-IP` are not limited by GoTrue; the backend's own limiters still apply on the app's routes.
 - **Internal credentials** are per deployment and per role (see above); the upstream defaults are gone.
 - **pgAdmin / GlitchTip paths** (`/pgadmin`, `/glitchtip`, `/rest`) from v1 no longer exist and
   answer 404 from the edge. Their Cloudflare Access application ("ailegal admin tools") was deleted

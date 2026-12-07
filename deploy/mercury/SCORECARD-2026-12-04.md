@@ -1,7 +1,7 @@
 # Scorecard — Mike v2 adoption and cutover · session MERCURY-Mike-AI-Leagl-DEC03 · 2026-12-04/05
 
 Markdown twin of the Word evidence report (`.private-notes/SCORECARD-2026-12-04.docx`, not in git).
-Values marked **M** were re-measured at 2026-12-06 23:56Z (rev 11, ten answer rounds, seven roaster rounds); values marked **R** come from records (logs, git, CI).
+Values marked **M** were re-measured at 2026-12-07 02:30Z (rev 12, eleven answer rounds, eight roaster rounds); values marked **R** come from records (logs, git, CI).
 
 ## Evidence boundary
 
@@ -41,13 +41,15 @@ facts (users, migrations, tables) are proven by `psql` output inside the stack, 
 | B17 | Secrets out of process arguments | DELIVERED | PR #23 · ps sniffer 0 hits (control 5) **M** |
 | B18 | Edge forwarding headers | DELIVERED | PR #24 · `/` premise refuted; roaster r7 found `/health`+`/healthz` sharing one bucket → edge now passes XFF through everywhere · smoke checks both limiters, proven on old vs new conf **M** |
 | G1 | Google Drive connector | DELIVERED | OAuth client from the Admiral's JSON · dshamir@nexless.io connected 23:49:11Z (refresh token held, scope drive.file) · Picker skipped by the Admiral, so Mike sees only the Drive files it creates **M** |
+| B19 | GoTrue per-client rate limits | DELIVERED | PR #25 · `GOTRUE_RATE_LIMIT_HEADER` was unset (no per-address limits at all) · edge /64-aware key (roaster r8) · smoke: IPv6 429 at try 31, same /64 429, IPv4 400 · public key arrives, forged copy stripped **M** |
+| B5 | Settings → Mail (runtime SMTP) | DELIVERED | PR #26 · GoTrue → backend relay → saved server or Mailpit · staging end to end (10 cases) · prod relay greets auth, refuses edge · nothing saved yet; first real mail = Admiral's Send test **M** |
 | G2 | Google AI (Gemini) models | OPEN | needs `GEMINI_API_KEY` or Vertex service account; the Drive OAuth client cannot provide it |
 | A3 | model-provider key | DELIVERED | Anthropic key len 106 in backend · real chat via edge answered `pong`, chat deleted **M** |
 | C3 | shellcheck-clean wrapper | DELIVERED | PR #14 · `bb6416a2` · 0 warnings across 3 scripts · smoke 13/13 ×2 · db:backup exercised **M** |
 | F5 | session scratchpad cleanup | DELIVERED | 16 files removed on 2026-12-06 02:33Z, 4 shredded (rendered compose configs, login output) **M** |
 | B10 | 01:50Z incident record | ACKNOWLEDGED | ALL REC 03:1xZ |
 | U3 | Re-port AI writing assistant | HOLD (by recommendation) | code at `rollback-pre-v2` |
-| B1 | Password recovery + SMTP | PARTIAL | recovery exists in v2; SMTP absent (Mailpit internal) |
+| B1 | Password recovery + SMTP | READY | recovery exists in v2; delivery starts when the Admiral saves an SMTP server in Settings → Mail (B5) |
 | B2 | v1 backend outage windows | CLOSED | v1 retired |
 | B3 | v1 nginx log gap | CLOSED | v1 retired |
 | A1 | Admiral replaces generated passwords | OPEN | awaiting `exported` |
@@ -60,20 +62,20 @@ facts (users, migrations, tables) are proven by `psql` output inside the stack, 
 | Work/commit | U2→U1→U5→record | PASS | git **R** | yes | 4 commits, 3 PRs + record PR | all codes committed | — | — |
 | Lint/typecheck | own files only + word-addin | PASS | `bash -n`, `nginx -t`, `compose config`, shellcheck 0.11.0 **M** | yes | 0 errors · shellcheck -S warning: 0 findings across ailegal.sh, db-roles.sh, mint-env.sh (was 4, all ailegal.sh) | upstream code untouched | — | — |
 | Test (upstream CI) | PR #1–#9 | PARTIAL | GitHub Actions **R** | yes | #5 before follow-up: pass 13 · fail 2 (audit frontend, word-addin) · pending 7; re-run after `a89e48ce` pending at write time | frontend audit cured locally (exit 0); word-addin stays red (B11, dev-only, not deployed) | advisory feed is live — the gate is a moving target | B11; U6 catch-up |
-| Review | roaster (independent agent) ×5 | PASS | live probes **M** | yes | r1 10 held · r2 9 held + 1 refute cured · r3 14 held · r4 9 held · r5 13 held, 7 risks → 6 cured, 1 merge-order note · r6 10 held + 2 part-refutes cured, 6 risks → 5 cured, 1 open (B18) | 0 open refutes | — | — |
-| Smoke | staging 8721 → prod 8716 → public | PASS | curl **M** | yes | 15/15 (incl. upload round-trip and per-client rate limits on /api and /health) + real chat turn | real cookie login + presigned PUT via public edge | — | — |
+| Review | roaster (independent agent) ×8 | PASS | live probes **M** | yes | r1 10 held · r2 9 held + 1 refute cured · r3 14 held · r4 9 held · r8 5 important (4 held, 1 refuted in part) + 6 nits, all held ones cured · r5 13 held, 7 risks → 6 cured, 1 merge-order note · r6 10 held + 2 part-refutes cured, 6 risks → 5 cured, 1 open (B18) | 0 open refutes | — | — |
+| Smoke | staging 8721 → prod 8716 → public | PASS | curl **M** | yes | 17/17 (incl. upload round-trip, per-client rate limits on /api, /health and GoTrue /token incl. IPv6 /64, mail relay boundary) + real chat turn | real cookie login + presigned PUT via public edge | — | — |
 | Live gates | /health, /healthz, edge health, 13 containers | PASS | docker **M** | yes | 10 up, 3 one-shots exit 0 | 4-min outage 01:50–01:54Z during B7 (recorded) | order-of-operations | README rotation section |
 | Docs | runbook, deploy record, changelog, CLAUDE.md, memory | PASS | files **M** | yes | 5 files | — | — | — |
 | Durable state | memory, OUTSTANDING, RESUME-POINTER | PASS | files **M** | yes | 3 files | — | — | — |
-| Data writes | PW1–PW50 | PASS | deploy record **R** | yes | 50 writes, undo named for each (3 deletions have none by design) | incl. two credential rotations, alert dismissals, prune | — | — |
+| Data writes | PW1–PW57 | PASS | deploy record **R** | yes | 57 writes, undo named for each (3 deletions have none by design) | incl. two credential rotations, alert dismissals, prune | — | — |
 
 ## Counts (never percentages)
 
 | Delivered | Blocked on Admiral | Found, open | Evidence pending | Drafts unsent | Deferred |
 |---|---|---|---|---|---|
-| 31 (U2 U1 U5 U4 B4 B7 B8 B9 C1 B12 B13 C2 F4 F5 C3 B14 B11 E3 F6 F7 F1 U6 C4 C5 B15 B16 C6 B17 A3 B18 G1) | 3 (A1 A2 G2) | 2 (B5 SMTP, B19 GoTrue header) | 0 | 0 | 1 (U3) |
+| 33 (U2 U1 U5 U4 B4 B7 B8 B9 C1 B12 B13 C2 F4 F5 C3 B14 B11 E3 F6 F7 F1 U6 C4 C5 B15 B16 C6 B17 A3 B18 G1 B19 B5) | 3 (A1 A2 G2) | 0 | 0 | 0 | 1 (U3) |
 
 ## Measured progress
 
-Mission (seven answer rounds): 26 of 26 fireable codes delivered (B4 B7 B8 B9 C1 · B12 B13 C2 F4 · F5 · C3 · B14 B11 E3 F6 F7 F1 · U6 C4 C5 B15 B16 C6 B17 · A3 B18). B5 was answered with the example placeholder. F2 waits on your merge.
+Mission (eleven answer rounds): 30 of 30 fireable codes delivered (B4 B7 B8 B9 C1 · B12 B13 C2 F4 · F5 · C3 · B14 B11 E3 F6 F7 F1 · U6 C4 C5 B15 B16 C6 B17 · A3 B18 · G1 · B19 B5). F2 waits on your merge; G2 waits on a Google AI key.
 Whole app, by phase: v2.1.0 base adopted · deployed · operated with nightly backups and a drilled restore · chat answering. Remaining: mail relay, merge to main, and the feature re-port.

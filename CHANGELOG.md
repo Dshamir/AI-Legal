@@ -5,7 +5,7 @@ adds on top of each upstream tag.
 
 ## [2.1.0-mercury.1] — 2026-12-06
 
-Base: **upstream v2.1.0** (43 commits over v2.0.0: chat-list performance migration, settings and onboarding UI, observability, one backend image for db-init, workflow-sync and backend). Fork PRs #17–#24; merge order #1 … #12, #14, #15, #16, #17, #18, #19, #20, #21, #22, #23, #24, #13. Live since 2026-12-06 21:34Z; chat answering since 23:22Z.
+Base: **upstream v2.1.0** (43 commits over v2.0.0: chat-list performance migration, settings and onboarding UI, observability, one backend image for db-init, workflow-sync and backend). Fork PRs #17–#26; merge order #1 … #12, #14, #15, #16, #17, #18, #19, #20, #21, #22, #23, #24, #25, #26, #13. Live since 2026-12-06 21:34Z; chat answering since 23:22Z.
 
 ### What's new
 - Upstream v2.1.0 adopted; fork dependency pins kept; images are fork-local (`mike-backend:mercury`, `mike-frontend:mercury`) and never pulled from upstream's registry (U6, PR #19).
@@ -19,8 +19,11 @@ Base: **upstream v2.1.0** (43 commits over v2.0.0: chat-list performance migrati
 - Chat answers: the Anthropic key is set in `.env` and the backend loaded it at 23:22Z. A real chat through the public edge answered (A3).
 - The edge passes Cloudflare's X-Forwarded-For through on every route instead of appending to it, so rate limits key on each client, including `/health` and `/healthz`, which shared one bucket before. `smoke` checks both limiters (B18 + roaster r7, PR #24).
 
+- GoTrue limits sign-in, recovery, verification and OTP per client again: `GOTRUE_RATE_LIMIT_HEADER` was unset, which turned those limits off. The key is the edge's `X-Mike-Ratelimit-Key` (Cloudflare's client address, IPv6 cut to /64) (B19, PR #25).
+- Settings → Mail: instance admins (`MIKE_ADMIN_EMAILS`) set the SMTP server at runtime; GoTrue sends through a relay in the backend, which falls back to Mailpit when nothing is saved (B5, PR #26).
+
 ### What's next
-- B5: an outbound mail relay (needs a real host).
+- Save the SMTP server in Settings → Mail and press Send test (the Admiral).
 - F2: merge the stack, then move production to the main checkout.
 
 ### Known issues
