@@ -50,6 +50,11 @@ services:
       # NOT be used, because its first value is whatever the client sent. Requests without it (local
       # probes on the loopback edge) are not limited and GoTrue logs a warning. Smoke checks it.
       GOTRUE_RATE_LIMIT_HEADER: X-Mike-Ratelimit-Key
+      # Outgoing mail (B5): GoTrue sends to the backend's relay, which forwards with the SMTP
+      # server saved in Settings → Mail (instance admins: MIKE_ADMIN_EMAILS in .env), or to
+      # Mailpit when none is saved. See backend/src/modules/mail/mail.relay.ts.
+      GOTRUE_SMTP_HOST: backend
+      GOTRUE_SMTP_PORT: "2525"
 
   rest:
     environment:
@@ -106,6 +111,16 @@ services:
       - R2_ACCESS_KEY_ID=${STORAGE_ACCESS_KEY}
       - R2_SECRET_ACCESS_KEY=${STORAGE_SECRET_KEY}
       - SENTRY_DISABLED=true
+      # B5 mail relay: listens inside the Compose network only (never published), accepts
+      # connections from the auth container only, falls back to Mailpit when nothing is saved.
+      - MAIL_RELAY_PORT=2525
+      - MAIL_RELAY_ALLOWED_HOSTS=auth
+      - MAIL_RELAY_FALLBACK=mailpit:1025
+      - MAIL_SETTINGS_PATH=/var/lib/mike-mail/settings.json
+    volumes:
+      # Settings → Mail (one JSON file, SMTP password AES-GCM encrypted). Not in the nightly
+      # database dump: if lost, mail falls back to Mailpit until the admin saves it again.
+      - mail_config:/var/lib/mike-mail
 
   frontend:
     image: mike-frontend:mercury
@@ -134,3 +149,6 @@ services:
       timeout: 5s
       start_period: 20s
       retries: 6
+
+volumes:
+  mail_config:

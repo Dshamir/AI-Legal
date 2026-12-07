@@ -14,6 +14,7 @@ import {
   type WorkerRole,
 } from "./workerRuntime";
 import { reportError } from "./lib/observability/sentry";
+import { startMailRelay } from "./modules/mail/mail.service";
 import {
   closeHttpServer,
   createShutdown,
@@ -117,6 +118,8 @@ function spawnWorkerThread(role: WorkerRole): void {
 }
 
 let server: Server | null = null;
+// GoTrue's SMTP relay (B5): on only when MAIL_RELAY_PORT is set.
+let mailRelay: ReturnType<typeof startMailRelay> = null;
 
 async function main(): Promise<void> {
   await validateBootConfiguration();
@@ -148,6 +151,7 @@ async function main(): Promise<void> {
     undefined,
     HOST,
   );
+  mailRelay = startMailRelay();
 }
 
 void main();
@@ -182,7 +186,14 @@ const shutdown = createShutdown({
   onStart: () => {
     shuttingDown = true;
   },
-  closeServer: () => closeHttpServer(server),
+  closeServer: async () => {
+    await Promise.all([
+      new Promise<void>((resolve) =>
+        mailRelay ? mailRelay.close(() => resolve()) : resolve(),
+      ),
+      closeHttpServer(server),
+    ]);
+  },
   stopBackgroundWork,
 });
 
