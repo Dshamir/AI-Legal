@@ -43,6 +43,13 @@ services:
       GOTRUE_DISABLE_SIGNUP: ${GOTRUE_DISABLE_SIGNUP:-true}
       GOTRUE_EXTERNAL_GOOGLE_ENABLED: "false"
       GOTRUE_MAILER_AUTOCONFIRM: ${GOTRUE_MAILER_AUTOCONFIRM:-false}
+      # Per-address limits (B19). GoTrue applies its /token, /recover, /verify, /otp and MFA limits
+      # ONLY when this names a header, and keys on the header's FIRST value. Without it every
+      # password guess is unthrottled. CF-Connecting-IP is set by Cloudflare to the visitor's
+      # address and overwrites any client-sent copy; X-Forwarded-For must NOT be used, because its
+      # first value is whatever the client sent. Requests without the header (local probes on the
+      # loopback edge) are not limited and GoTrue logs a warning. `ailegal.sh smoke` checks it.
+      GOTRUE_RATE_LIMIT_HEADER: CF-Connecting-IP
 
   rest:
     environment:

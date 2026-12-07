@@ -79,6 +79,7 @@ cmd_smoke() {
   body="$(curl -s --max-time 15 -X POST "$EDGE/api/auth/login" -H 'Content-Type: application/json' -H "Origin: ${FRONTEND_URL}" -d '{"email":"smoke@invalid.local","password":"not-a-real-password"}' -o /dev/null -w '%{http_code}' || true)"
   case "$body" in 400|401|422) pass "auth login route answers $body for bad credentials" ;; *) fail "auth login route $body"; rc=1 ;; esac
   smoke_ratelimit_keys || rc=1
+  smoke_gotrue_ratelimit || rc=1
   if [ -n "${MIKE_SMOKE_EMAIL:-}" ] && [ -n "${MIKE_SMOKE_PASSWORD:-}" ]; then
     local jar; jar="$(mktemp)"
     # body on stdin from the printf builtin: the password never appears in a process's arguments (B17)
@@ -108,6 +109,32 @@ ratelimit_remaining() {  # <path> <x-forwarded-for>
   curl -s -o /dev/null -D - --max-time 10 "$EDGE$1" -H "X-Forwarded-For: $2" \
     | tr -d '\r' | awk -F': ' 'tolower($1) == "ratelimit-remaining" { print $2 }'
 }
+# B19: GoTrue limits per client only when GOTRUE_RATE_LIMIT_HEADER is set (CF-Connecting-IP).
+# /token allows a burst of 30, then 150 per 5 min. One TEST-NET address spends its burst on bad
+# logins and must see 429; a second address must still get 400. Unset header: no 429 at all.
+smoke_gotrue_ratelimit() {
+  local -; set +e +o pipefail
+  local a b i code hit=0
+  a="203.0.113.$((RANDOM % 250 + 1))"; b="198.51.100.$((RANDOM % 250 + 1))"
+  gotrue_bad_login() {  # <cf-connecting-ip>
+    curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X POST "$EDGE/auth/v1/token?grant_type=password" \
+      -H "CF-Connecting-IP: $1" -H 'Content-Type: application/json' \
+      -d '{"email":"smoke-ratelimit@invalid.local","password":"not-a-real-password"}'
+  }
+  for i in $(seq 1 40); do
+    code="$(gotrue_bad_login "$a")"
+    [ "$code" = 429 ] && { hit=$i; break; }
+  done
+  code="$(gotrue_bad_login "$b")"
+  if [ "$hit" -gt 0 ] && [ "$code" != 429 ]; then
+    pass "gotrue limits per client ($a 429 at try $hit, $b $code)"
+  elif [ "$hit" -eq 0 ]; then
+    fail "gotrue never limited $a in 40 bad logins (GOTRUE_RATE_LIMIT_HEADER unset?)"; return 1
+  else
+    fail "gotrue limits look shared ($a 429 at try $hit, $b $code)"; return 1
+  fi
+}
+
 smoke_ratelimit_keys() {
   local -; set +e +o pipefail  # report, never abort, even when called outside `|| rc=1`
   local path a b ra1 ra2 rb1 rb2 v rc=0
