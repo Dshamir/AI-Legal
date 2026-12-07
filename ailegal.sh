@@ -109,30 +109,35 @@ ratelimit_remaining() {  # <path> <x-forwarded-for>
   curl -s -o /dev/null -D - --max-time 10 "$EDGE$1" -H "X-Forwarded-For: $2" \
     | tr -d '\r' | awk -F': ' 'tolower($1) == "ratelimit-remaining" { print $2 }'
 }
-# B19: GoTrue limits per client only when GOTRUE_RATE_LIMIT_HEADER is set (CF-Connecting-IP).
-# /token allows a burst of 30, then 150 per 5 min. One TEST-NET address spends its burst on bad
-# logins and must see 429; a second address must still get 400. Unset header: no 429 at all.
+# B19: GoTrue limits per client only when GOTRUE_RATE_LIMIT_HEADER is set; the edge derives that
+# key from CF-Connecting-IP with IPv6 cut to its /64 (roaster r8). /token allows a burst of 30,
+# then 150 per 5 min. One TEST-NET IPv6 address spends its burst on bad logins and must get
+# GoTrue's own 429 (over_request_rate_limit); another address in the same /64 must be limited
+# too; an IPv4 address must still get exactly 400. Unset header: no 429 at all.
+_gotrue_bad_login() {  # <cf-connecting-ip> -> "<code> <body>"
+  curl -s -w ' %{http_code}' --max-time 10 -X POST "$EDGE/auth/v1/token?grant_type=password" \
+    -H "CF-Connecting-IP: $1" -H 'Content-Type: application/json' \
+    -d '{"email":"smoke-ratelimit@invalid.local","password":"not-a-real-password"}' \
+    | awk '{ code = $NF; $NF = ""; print code, $0 }'
+}
 smoke_gotrue_ratelimit() {
   local -; set +e +o pipefail
-  local a b i code hit=0
-  a="203.0.113.$((RANDOM % 250 + 1))"; b="198.51.100.$((RANDOM % 250 + 1))"
-  gotrue_bad_login() {  # <cf-connecting-ip>
-    curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X POST "$EDGE/auth/v1/token?grant_type=password" \
-      -H "CF-Connecting-IP: $1" -H 'Content-Type: application/json' \
-      -d '{"email":"smoke-ratelimit@invalid.local","password":"not-a-real-password"}'
-  }
+  local net a a2 b i out hit=0 same other
+  net="2001:db8:$(printf '%x' $((RANDOM)))"; a="$net:1::a1"; a2="$net:1:ffff::2"
+  b="198.51.100.$((RANDOM % 250 + 1))"
   for i in $(seq 1 40); do
-    code="$(gotrue_bad_login "$a")"
-    [ "$code" = 429 ] && { hit=$i; break; }
+    out="$(_gotrue_bad_login "$a")"
+    case "$out" in "429 "*over_request_rate_limit*) hit=$i; break ;; esac
   done
-  code="$(gotrue_bad_login "$b")"
-  if [ "$hit" -gt 0 ] && [ "$code" != 429 ]; then
-    pass "gotrue limits per client ($a 429 at try $hit, $b $code)"
-  elif [ "$hit" -eq 0 ]; then
-    fail "gotrue never limited $a in 40 bad logins (GOTRUE_RATE_LIMIT_HEADER unset?)"; return 1
-  else
-    fail "gotrue limits look shared ($a 429 at try $hit, $b $code)"; return 1
+  same="$(_gotrue_bad_login "$a2")"; other="$(_gotrue_bad_login "$b")"
+  if [ "$hit" -eq 0 ]; then
+    fail "gotrue never limited $a in 40 bad logins (GOTRUE_RATE_LIMIT_HEADER or edge key missing?)"; return 1
   fi
+  case "$same" in "429 "*over_request_rate_limit*) ;; *)
+    fail "gotrue did not limit $a2, same /64 as $a (${same%% *})"; return 1 ;; esac
+  case "$other" in "400 "*) ;; *)
+    fail "gotrue limits look shared or broken: $b got ${other%% *}"; return 1 ;; esac
+  pass "gotrue limits per client ($a 429 at try $hit, same /64 429, $b 400)"
 }
 
 smoke_ratelimit_keys() {
