@@ -3,6 +3,61 @@
 Upstream keeps its release notes on GitHub Releases. This file records only what the fork
 adds on top of each upstream tag.
 
+## [2.1.0-mercury.1] — 2026-12-06
+
+Base: **upstream v2.1.0** (43 commits over v2.0.0: chat-list performance migration, settings and onboarding UI, observability, one backend image for db-init, workflow-sync and backend). Fork PRs #17–#26; merge order #1 … #12, #14, #15, #16, #17, #18, #19, #20, #21, #22, #23, #24, #25, #26, #13. Live since 2026-12-06 21:34Z; chat answering since 23:22Z.
+
+### What's new
+- Upstream v2.1.0 adopted; fork dependency pins kept; images are fork-local (`mike-backend:mercury`, `mike-frontend:mercury`) and never pulled from upstream's registry (U6, PR #19).
+- `smoke` runs unattended as a dedicated account whose password lives only in `.env.internal` (C4, PR #17).
+- Nightly database backup at 03:30 local with a copy on a second disk, newest 7 kept (C5, PR #18).
+- `db:restore` works on the Supabase image: `supabase_admin`, deferred foreign keys, empty-volume guard, error report (B15, PR #20).
+- Presigned uploads work on non-default ports such as staging 8721 (B16, PR #21).
+- The nightly checks the exact file it asked for, requires pg_dumpall's completion trailer, and prunes by the date in the name (C6, PR #22).
+- Passwords and the service key no longer appear in process arguments (B17, PR #23).
+- `db:restore` refuses when it cannot count users, fails on connection errors, and keeps the target's role passwords (B15 follow-up).
+- Chat answers: the Anthropic key is set in `.env` and the backend loaded it at 23:22Z. A real chat through the public edge answered (A3).
+- The edge passes Cloudflare's X-Forwarded-For through on every route instead of appending to it, so rate limits key on each client, including `/health` and `/healthz`, which shared one bucket before. `smoke` checks both limiters (B18 + roaster r7, PR #24).
+
+- GoTrue limits sign-in, recovery, verification and OTP per client again: `GOTRUE_RATE_LIMIT_HEADER` was unset, which turned those limits off. The key is the edge's `X-Mike-Ratelimit-Key` (Cloudflare's client address, IPv6 cut to /64) (B19, PR #25).
+- Settings → Mail: instance admins (`MIKE_ADMIN_EMAILS`) set the SMTP server at runtime; GoTrue sends through a relay in the backend, which falls back to Mailpit when nothing is saved (B5, PR #26).
+
+### What's next
+- Save the SMTP server in Settings → Mail and press Send test (the Admiral).
+- F2: merge the stack, then move production to the main checkout.
+
+### Known issues
+- Only Anthropic models answer. The Gemini and OpenAI key lines are empty, so those models return a provider error.
+- Staging leaves no state behind (`down -v` on its own project), so each rehearsal restores the latest dump.
+
+### Best practices
+- Rehearse every upstream upgrade on a staging project restored from the latest dump, then cut over.
+- Recreate `edge` after changing `edge.conf`; a single-file bind mount keeps the old inode.
+
+## [2.0.0-mercury.3] — 2026-12-06
+
+Base unchanged (upstream v2.0.0). PRs #14–#16 on top of #12; merge order #1 … #12, #14, #15, #16, #13.
+
+### What's new
+- `ailegal.sh` is shellcheck-clean (C3, PR #14).
+- Storage access key is 20 characters (`mike` + 16 random mixed-case); new `mint-env.sh rotate-storage` re-keys RustFS without touching Postgres; production re-keyed 2026-12-06 21:05Z (B14, PR #15).
+- `db:backup` writes owner-only dumps into an owner-only `backups/` (B14, PR #15).
+- word-addin dependency-audit leg: upstream's own cure ported unchanged, plus one new dev-only node-tar advisory allowlisted with upstream's exact scope; all four audit legs pass locally (B11, PR #16).
+- The Cloudflare Access app for the retired v1 admin paths is gone; those paths answer 404 (E3).
+
+### What's next
+- A3: one model-provider key so chat answers (blocked: the key is not visible to the session).
+- U6: upstream v2.1.0 is tagged; adopting it is a new adopt-cycle.
+- B5: choose an outbound mail relay.
+
+### Known issues
+- Until A3, chat and drafting features return a provider error; documents, projects and upload work.
+- No scheduled database backup; one manual dump is kept (`backups/`, 600).
+
+### Best practices
+- Rotate storage keys with `rotate-storage`, verify with smoke, then shred `.env.internal.old`.
+- Never hand-edit the audit allowlist without an exact scope; copy the scope of an existing entry for the same package copy.
+
 ## [2.0.0-mercury.2] — 2026-12-05
 
 Base unchanged (upstream v2.0.0). Fork-only hardening after the cutover (PRs #5–#9).
@@ -14,6 +69,10 @@ Base unchanged (upstream v2.0.0). Fork-only hardening after the cutover (PRs #5�
 - Edge `/healthz` proves edge + frontend + backend in one hop; yulior probes it (B8).
 - `./ailegal.sh smoke` performs a full upload round-trip through the public edge (C1).
 - 10 inherited CodeQL alerts dismissed on the fork with an audit comment (B9).
+- One Postgres password per role (`PG_PASSWORD`, `PG_AUTH_PASSWORD`, `PG_AUTHENTICATOR_PASSWORD`); PostgREST's login role no longer shares the superuser secret (B12).
+- Internal credentials move to `.env.internal`, interpolated by compose but never loaded into the app containers (B13).
+- Smoke upload cleanup runs on every exit path and removes the upload session (C2).
+- `ailegal.sh` is shellcheck-clean (C3, PR #14): no behaviour change.
 
 ### What's next
 - U6: catch up to upstream main (734 commits past v2.0.0 at 2026-12-04; carries the cross-spawn
@@ -25,10 +84,9 @@ Base unchanged (upstream v2.0.0). Fork-only hardening after the cutover (PRs #5�
   `supabase_admin` before `up`); documented in the README and the deploy record.
 - Chat is silent until a model-provider key is set (A3 🔒).
 - The word-addin dependency-audit leg is red (31 dev-only advisories in Office add-in tooling, not deployed here) — B11.
-- One password serves postgres, supabase_auth_admin and authenticator (B12); the backend container inherits it via upstream `env_file` (B13).
 
 ### Best practices
-- Rotate internal credentials in this order: `rotate-internal` → ALTER ROLE as `supabase_admin` → `up` → `smoke`.
+- Rotate internal credentials in this order: `db:backup` → `rotate-internal` → ALTER ROLE as `supabase_admin` with psql variables → `up` → `smoke`.
 - Run `./ailegal.sh smoke` with the smoke credentials after every `up`; it now covers uploads.
 
 ## [2.0.0-mercury.1] — 2026-12-05
